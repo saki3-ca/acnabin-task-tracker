@@ -387,7 +387,11 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
   }, [fy]);
 
   // people sent a link are only listed for the months they were asked for
-  const rows = useMemo(() => people.filter(p => expectsMonth(p, month)).map(p => ({ ...p, entry: p.rows.find(r => r.month === month) })), [people, month]);
+  // 'ALL' = every cost entered this year: one row per person per month
+  const all = month === 'ALL';
+  const rows = useMemo(() => (month === 'ALL'
+    ? people.flatMap(p => p.rows.filter(r => openMonths.includes(r.month)).map(e => ({ ...p, entry: e as MonthlyCostRow | undefined, month: e.month })))
+    : people.filter(p => expectsMonth(p, month)).map(p => ({ ...p, entry: p.rows.find(r => r.month === month), month }))), [people, month, openMonths]);
   const designations = useMemo(() => [...new Set(people.map(p => p.designation))].sort(), [people]);
   const done = rows.filter(r => r.entry);
   const sum = done.reduce((t, r) => ({
@@ -395,10 +399,10 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
   }), { salary: 0, conveyance: 0, others: 0 });
   const q = query.trim().toLowerCase();
   const shown = rows
-    .filter(r => (filter === '' ? true : filter === 'done' ? Boolean(r.entry) : !r.entry))
+    .filter(r => (all || filter === '' ? true : filter === 'done' ? Boolean(r.entry) : !r.entry))
     .filter(r => !designation || r.designation === designation)
     .filter(r => !q || r.name.toLowerCase().includes(q) || r.empId.toLowerCase().includes(q))
-    .sort((a, b) => Number(Boolean(b.entry)) - Number(Boolean(a.entry)) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(Boolean(b.entry)) - Number(Boolean(a.entry)) || a.name.localeCompare(b.name) || a.month.localeCompare(b.month));
 
   const doExport = async () => {
     setExporting(true);
@@ -413,13 +417,13 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
   };
 
   // Admin only: remove a saved month entered by mistake (the person then shows as Not submitted)
-  const doDelete = async (p: MonthlyCostPerson) => {
-    if (!window.confirm(`Delete ${p.name}'s ${monthName(month)} entry? This cannot be undone.`)) return;
-    setDeleting(p.userId);
+  const doDelete = async (p: MonthlyCostPerson, m: string) => {
+    if (!window.confirm(`Delete ${p.name}'s ${monthName(m)} entry? This cannot be undone.`)) return;
+    setDeleting(p.userId + m);
     setError(null);
     try {
-      await monthlyCostService.remove(p.userId, month);
-      setPeople(ps => ps.map(x => (x.userId === p.userId ? { ...x, rows: x.rows.filter(r => r.month !== month) } : x)));
+      await monthlyCostService.remove(p.userId, m);
+      setPeople(ps => ps.map(x => (x.userId === p.userId ? { ...x, rows: x.rows.filter(r => r.month !== m) } : x)));
     } catch (e: any) {
       setError(e?.message || 'Could not delete this entry.');
     } finally {
@@ -433,8 +437,8 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
     <>
       <div className="stat-pills">
         <div className="stat-pill">
-          <span className="stat-pill-label">SUBMITTED ({monthName(month, true).toUpperCase()})</span>
-          <span className="stat-pill-value">{String(done.length).padStart(2, '0')} / {String(rows.length).padStart(2, '0')}</span>
+          <span className="stat-pill-label">{all ? `ENTRIES (${fyLabel(fy).toUpperCase()})` : `SUBMITTED (${monthName(month, true).toUpperCase()})`}</span>
+          <span className="stat-pill-value">{all ? String(done.length).padStart(2, '0') : `${String(done.length).padStart(2, '0')} / ${String(rows.length).padStart(2, '0')}`}</span>
         </div>
         <div className="stat-pill">
           <span className="stat-pill-label">TOTAL SALARY / ALLOWANCE</span>
@@ -460,11 +464,12 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
           </div>
           <div style={{ minWidth: '150px', flex: '1 1 150px' }}>
             <select className="form-select" style={ctl} value={month} onChange={e => setMonth(e.target.value)} aria-label="Month">
+              <option value="ALL">All months</option>
               {openMonths.map(m => <option key={m} value={m}>{monthName(m)}</option>)}
             </select>
           </div>
           <div style={{ minWidth: '150px', flex: '1 1 150px' }}>
-            <select className="form-select" style={ctl} value={filter} onChange={e => setFilter(e.target.value as typeof filter)} aria-label="Status">
+            <select className="form-select" style={ctl} value={all ? 'done' : filter} disabled={all} title={all ? 'All months shows only the costs entered' : undefined} onChange={e => setFilter(e.target.value as typeof filter)} aria-label="Status">
               <option value="">Submitted and not submitted</option>
               <option value="done">Submitted only</option>
               <option value="missing">Not submitted only</option>
@@ -479,7 +484,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
         </div>
         <div style={{ fontSize: '12px', color: 'var(--ink-soft)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
           <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#16a34a' }} />
-          Showing {shown.length} of {rows.length} people
+          Showing {shown.length} of {rows.length} {all ? 'entries' : 'people'}
         </div>
       </div>
 
@@ -487,7 +492,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
 
       <div className="table-card">
         <div className="banner-strip banner-maroon" style={{ justifyContent: 'center', padding: '0 16px' }}>
-          <span className="mc-banner-tag"><span className="dot" />{monthName(month)}</span>
+          <span className="mc-banner-tag"><span className="dot" />{all ? `All months · ${fyLabel(fy)}` : monthName(month)}</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Users size={16} />
             <span>MONTHLY COST SUBMISSIONS</span>
@@ -504,6 +509,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
                 <th style={{ width: '110px', textAlign: 'center' }}>EMP/STD</th>
                 <th style={{ textAlign: 'left' }}>Name</th>
                 <th style={{ textAlign: 'center' }}>Designation</th>
+                {all && <th style={{ textAlign: 'left' }}>Month</th>}
                 <th style={{ textAlign: 'right' }}>Salary</th>
                 <th style={{ textAlign: 'right' }}>Conveyance</th>
                 <th style={{ textAlign: 'right' }}>Others</th>
@@ -513,13 +519,13 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={9}><div className="loading-indicator">Loading submissions…</div></td></tr>
+                <tr><td colSpan={all ? 10 : 9}><div className="loading-indicator">Loading submissions…</div></td></tr>
               ) : shown.length === 0 ? (
-                <tr><td colSpan={9} className="empty-state" style={{ padding: '48px 16px', textAlign: 'center' }}>Nobody matches these filters.</td></tr>
+                <tr><td colSpan={all ? 10 : 9} className="empty-state" style={{ padding: '48px 16px', textAlign: 'center' }}>Nobody matches these filters.</td></tr>
               ) : shown.map((r, idx) => {
                 const e = r.entry;
                 return (
-                  <tr key={r.userId} className={e ? '' : 'mc-row-missing'}>
+                  <tr key={r.userId + r.month} className={e ? '' : 'mc-row-missing'}>
                     <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--ink-muted)' }}>{idx + 1}</td>
                     <td className="mc-id-cell">{r.empId}</td>
                     <td style={{ fontWeight: 600, color: 'var(--ink)' }}>
@@ -529,6 +535,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
                         : r.active === false && <span className="mc-left-tag" title="Account no longer active">Left</span>}
                     </td>
                     <td style={{ textAlign: 'center' }}><DesignationBadge designation={r.designation} empId={r.empId} /></td>
+                    {all && <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{monthName(r.month)}</td>}
                     <td className="mc-money">{e ? bdt(Number(e.salary)) : '—'}</td>
                     <td className="mc-money">{e ? bdt(Number(e.conveyance)) : '—'}</td>
                     <td className="mc-money">
@@ -539,8 +546,8 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                       {e ? <span className="mc-chip ok">{fmtDate(e.submittedAt)}</span> : <span className="mc-chip missing">Not submitted</span>}
                       {e && canDelete && (
-                        <button type="button" className="mc-del-btn" title={`Delete ${r.name}'s ${monthName(month)} entry`} aria-label={`Delete ${r.name} ${monthName(month)}`}
-                          disabled={deleting === r.userId} onClick={() => void doDelete(r)}>
+                        <button type="button" className="mc-del-btn" title={`Delete ${r.name}'s ${monthName(r.month)} entry`} aria-label={`Delete ${r.name} ${monthName(r.month)}`}
+                          disabled={deleting === r.userId + r.month} onClick={() => void doDelete(r, r.month)}>
                           <Trash2 size={13} />
                         </button>
                       )}
@@ -553,7 +560,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
               <tfoot>
                 <tr className="mc-foot">
                   <td />
-                  <td colSpan={3}>Total ({done.length} submitted)</td>
+                  <td colSpan={all ? 4 : 3}>Total ({done.length} {all ? 'entries' : 'submitted'})</td>
                   <td className="mc-money">{bdt(sum.salary)}</td>
                   <td className="mc-money">{bdt(sum.conveyance)}</td>
                   <td className="mc-money">{bdt(sum.others)}</td>
