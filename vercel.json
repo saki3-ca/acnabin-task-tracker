@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/cost/:code", "destination": "/index.html" }]
+}

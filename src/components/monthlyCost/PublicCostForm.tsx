@@ -6,7 +6,7 @@ import { amt, bdt, cleanAmount, monthName, withCommas } from './monthHelpers';
 import './monthlyCost.css';
 
 /**
- * The page the shared Monthly Cost link opens (?cost_link=...), for staff who left and have no account.
+ * The page the shared Monthly Cost link opens (/cost/CODE, or the older ?cost_link=...), for staff who left and have no account.
  * No login. People type their own details; nothing goes into the data until Admin approves it,
  * and the page can never read anything back.
  */
@@ -74,6 +74,7 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
       else if (data === 'DUPLICATE') setError('You have already sent your details and they are waiting for approval. Please contact ACNABIN to change them.');
       else if (data === 'INVALID_INPUT') setError('Please check your name and the amounts: numbers only, and a note for every Others amount.');
       else if (data === 'FULL') setError('This link cannot take more entries. Please contact ACNABIN.');
+      else if (data === 'BUSY') setError('Many people are sending right now. Please wait a few minutes and press Send again.');
       else setInfo({ state: data === 'CLOSED' ? 'CLOSED' : 'INVALID' });
     } catch {
       setError('Could not send. Please check your connection and try again.');

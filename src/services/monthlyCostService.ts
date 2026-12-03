@@ -42,11 +42,5 @@ export const monthlyCostService = {
   }
 };
 
-/** The full address to send: the portal with ?cost_link=... */
-export const monthlyCostLinkUrl = (token: string): string => {
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set('cost_link', token);
-  return url.toString();
-};
+/** The full address to send: the portal with /cost/CODE (short enough to type or read out). */
+export const monthlyCostLinkUrl = (token: string): string => `${window.location.origin}/cost/${token}`;

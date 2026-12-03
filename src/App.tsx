@@ -48,7 +48,9 @@ const MainApp: React.FC = () => {
     () => new URLSearchParams(window.location.search).get('reset_token')
   );
   const [loginNotice, setLoginNotice] = useState('');
-  const [costLinkToken] = useState<string | null>(() => new URLSearchParams(window.location.search).get('cost_link'));
+  // short links look like /cost/K7M2QX9P; the older long ones are ?cost_link=...
+  const [costLinkToken] = useState<string | null>(() =>
+    window.location.pathname.match(/^\/cost\/([A-Za-z0-9-]{4,64})\/?$/)?.[1] ?? new URLSearchParams(window.location.search).get('cost_link'));
 
   const finishPasswordReset = (message: string) => {
     const url = new URL(window.location.href);
@@ -127,7 +129,7 @@ const MainApp: React.FC = () => {
     [activeMyTasks]
   );
 
-  // Monthly Cost links for staff who left land here as ?cost_link=... (no login needed)
+  // Monthly Cost links for staff who left land here as /cost/CODE or ?cost_link=... (no login needed)
   if (costLinkToken) {
     return <PublicCostForm token={costLinkToken} />;
   }

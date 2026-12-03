@@ -363,6 +363,24 @@ $$;
 REVOKE ALL ON FUNCTION public._monthly_cost_admin(TEXT) FROM PUBLIC, anon, authenticated;
 
 -- Make a shared link for one financial year. Answers { token } (the secret, shown once) or { error }.
+-- The link's secret -> its stored hash. Accepts the short code (8 letters/digits, any case,
+-- spaces or dashes ignored) and the older long 48-character links. NULL if it is neither.
+CREATE OR REPLACE FUNCTION public._monthly_cost_form_hash(p_token TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql IMMUTABLE
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v TEXT;
+BEGIN
+  IF p_token ~ '^[0-9a-f]{48}$' THEN RETURN encode(digest(p_token, 'sha256'), 'hex'); END IF;
+  v := upper(regexp_replace(COALESCE(p_token, ''), '[\s-]', '', 'g'));
+  IF v ~ '^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$' THEN RETURN encode(digest(v, 'sha256'), 'hex'); END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public._monthly_cost_form_hash(TEXT) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.app_monthly_cost_form_create(p_session TEXT, p_fy_start INT, p_days INT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -372,15 +390,29 @@ AS $$
 DECLARE
   v_user public.users;
   v_token TEXT;
+  v_abc CONSTANT TEXT := '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 BEGIN
   v_user := public._monthly_cost_admin(p_session);
   IF v_user.id IS NULL THEN RETURN jsonb_build_object('error', 'NO_ACCESS'); END IF;
   IF p_fy_start IS NULL OR p_fy_start NOT BETWEEN 2000 AND 2100 OR p_days IS NULL OR p_days NOT BETWEEN 1 AND 60 THEN
     RETURN jsonb_build_object('error', 'INVALID_INPUT');
   END IF;
-  v_token := encode(gen_random_bytes(24), 'hex');   -- 192 bits
-  INSERT INTO public.monthly_cost_forms (token_hash, fy_start, expires_at, created_by)
-  VALUES (encode(digest(v_token, 'sha256'), 'hex'), p_fy_start, now() + make_interval(days => p_days), v_user.id);
+  -- short code people can type: 8 characters with no look-alikes (no 0/O, 1/I/L); 31^8 = about 850 billion.
+  -- Admin still approves every entry, and the submit limits below stop a leaked code flooding the list.
+  LOOP
+    SELECT string_agg(substr(v_abc, (get_byte(b.r, i) % 31) + 1, 1), '' ORDER BY i) INTO v_token
+    FROM (SELECT gen_random_bytes(64) AS r) b, generate_series(0, 63) i
+    WHERE get_byte(b.r, i) < 248;                    -- 248 = 8 x 31, so every character is equally likely
+    v_token := left(v_token, 8);
+    CONTINUE WHEN length(v_token) < 8;
+    BEGIN
+      INSERT INTO public.monthly_cost_forms (token_hash, fy_start, expires_at, created_by)
+      VALUES (encode(digest(v_token, 'sha256'), 'hex'), p_fy_start, now() + make_interval(days => p_days), v_user.id);
+      EXIT;
+    EXCEPTION WHEN unique_violation THEN
+      -- the same code was made before: pick another
+    END;
+  END LOOP;
   RETURN jsonb_build_object('token', v_token);
 END;
 $$;
@@ -537,8 +569,8 @@ DECLARE
   f public.monthly_cost_forms%ROWTYPE;
   v_now_month TEXT := public._monthly_cost_month_now();
 BEGIN
-  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{48}$' THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
-  SELECT * INTO f FROM public.monthly_cost_forms WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex');
+  IF public._monthly_cost_form_hash(p_token) IS NULL THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
+  SELECT * INTO f FROM public.monthly_cost_forms WHERE token_hash = public._monthly_cost_form_hash(p_token);
   IF NOT FOUND THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
   IF f.closed_at IS NOT NULL OR f.expires_at <= now() THEN RETURN jsonb_build_object('state', 'CLOSED'); END IF;
   RETURN jsonb_build_object(
@@ -553,7 +585,7 @@ REVOKE ALL ON FUNCTION public.app_monthly_cost_form_get(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_monthly_cost_form_get(TEXT) TO anon, authenticated;
 
 -- Send one person's entry. It waits for Admin approval.
--- Answers 'OK', 'INVALID', 'CLOSED', 'INVALID_INPUT', 'DUPLICATE' or 'FULL'.
+-- Answers 'OK', 'INVALID', 'CLOSED', 'INVALID_INPUT', 'DUPLICATE', 'FULL' or 'BUSY'.
 CREATE OR REPLACE FUNCTION public.app_monthly_cost_form_submit(
   p_token TEXT, p_name TEXT, p_emp_id TEXT, p_designation TEXT, p_contact TEXT, p_rows JSONB
 )
@@ -569,8 +601,8 @@ DECLARE
   v_allowed TEXT[];
   v_clean JSONB;
 BEGIN
-  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{48}$' THEN RETURN 'INVALID'; END IF;
-  SELECT * INTO f FROM public.monthly_cost_forms WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex') FOR UPDATE;
+  IF public._monthly_cost_form_hash(p_token) IS NULL THEN RETURN 'INVALID'; END IF;
+  SELECT * INTO f FROM public.monthly_cost_forms WHERE token_hash = public._monthly_cost_form_hash(p_token) FOR UPDATE;
   IF NOT FOUND THEN RETURN 'INVALID'; END IF;
   IF f.closed_at IS NOT NULL OR f.expires_at <= now() THEN RETURN 'CLOSED'; END IF;
 
@@ -591,6 +623,9 @@ BEGIN
   END IF;
   -- a link that leaks cannot flood the list
   IF (SELECT count(*) FROM public.monthly_cost_requests q WHERE q.form_id = f.id) >= 300 THEN RETURN 'FULL'; END IF;
+  -- and cannot be used to send a burst of entries: at most 30 in any 10 minutes
+  IF (SELECT count(*) FROM public.monthly_cost_requests q
+      WHERE q.form_id = f.id AND q.created_at > now() - interval '10 minutes') >= 30 THEN RETURN 'BUSY'; END IF;
 
   INSERT INTO public.monthly_cost_requests (form_id, name, emp_id, designation, contact, rows)
   VALUES (f.id, v_name, v_emp, btrim(COALESCE(p_designation, '')), btrim(COALESCE(p_contact, '')), v_clean);
