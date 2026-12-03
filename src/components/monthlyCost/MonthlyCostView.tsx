@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, Info, Link2, Save, Search, User as UserIcon, Users, Wand2 } from 'lucide-react';
+import { CheckCircle2, Download, Info, Save, Search, User as UserIcon, Users, Wand2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canViewManpower, getDesignationBadgeClass } from '../../lib/permissions';
 import { monthlyCostService } from '../../services/monthlyCostService';
 import { MonthlyCostPerson, MonthlyCostRow } from '../../types';
 import { exportMonthlyCostWorkbook } from './monthlyCostExcel';
 import { addMonths, amt, bdt, cleanAmount, expectsMonth, isMonthOpen, fmtDate, fyLabel, fyMonths, fyStartOf, monthName, nowMonth, withCommas } from './monthHelpers';
-import { LeaverLinksModal } from './LeaverLinksModal';
 import './monthlyCost.css';
 
 interface Draft {
@@ -372,8 +371,6 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
   const [designation, setDesignation] = useState('');
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
-  const [showLinks, setShowLinks] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => { setMonth(openMonths[openMonths.length - 1] || ''); }, [openMonths]);
 
@@ -386,7 +383,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
       .catch(e => { if (on) setError(e?.message || 'Could not load submissions.'); })
       .finally(() => { if (on) setLoading(false); });
     return () => { on = false; };
-  }, [fy, reloadKey]);
+  }, [fy]);
 
   // people sent a link are only listed for the months they were asked for
   const rows = useMemo(() => people.filter(p => expectsMonth(p, month)).map(p => ({ ...p, entry: p.rows.find(r => r.month === month) })), [people, month]);
@@ -468,12 +465,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
           <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#16a34a' }} />
           Showing {shown.length} of {rows.length} people
         </div>
-        <button type="button" className="btn btn-secondary btn-sm mc-inline-btn" onClick={() => setShowLinks(true)} title="For staff who left and have no account">
-          <Link2 size={13} /> Links for staff who left
-        </button>
       </div>
-
-      {showLinks && <LeaverLinksModal fy={fy} onClose={() => setShowLinks(false)} onChanged={() => setReloadKey(k => k + 1)} />}
 
       {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
 
@@ -517,7 +509,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
                     <td style={{ fontWeight: 600, color: 'var(--ink)' }}>
                       {r.name}
                       {r.viaLink
-                        ? <span className="mc-left-tag" title="Left ACNABIN: filled through a link, has no account">Left · link</span>
+                        ? <span className="mc-left-tag" title="Left ACNABIN: sent through the shared link and approved by Admin">Left · link</span>
                         : r.active === false && <span className="mc-left-tag" title="Account no longer active">Left</span>}
                     </td>
                     <td style={{ textAlign: 'center' }}><DesignationBadge designation={r.designation} empId={r.empId} /></td>

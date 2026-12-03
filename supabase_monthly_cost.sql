@@ -2,17 +2,21 @@
 -- MONTHLY COST: each staff member enters their own Salary / Allowance,
 -- Conveyance and Others (BDT) for every month. Replaces the Google Form
 -- "July to November Financial Collection Form".
--- Run once in Supabase Dashboard -> SQL Editor, AFTER supabase_manpower_salary.sql
--- and supabase_staff_records.sql. Safe to run again.
+-- Run once in Supabase Dashboard -> SQL Editor, AFTER supabase_manpower_salary.sql,
+-- supabase_staff_records.sql and supabase_tab_access.sql. Safe to run again.
 --
 -- Who may do what (checked here, in the database):
 --   * Every active user: read and save ONLY their own rows. Identity comes from
 --     the login session, never from a typed ID.
 --   * Admin, Assistant Director and above: read everyone's rows (and who has
 --     not submitted) for a financial year, for the review table and Excel export,
---     and make one-person links for staff who left and have no account.
---   * Someone holding a link: read and fill ONLY the months on that link, once,
---     before it expires. The link's secret is never stored, only its SHA-256 hash.
+--   * Admin only: make a shared link for staff who left and have no account, and
+--     approve or reject what they send.
+--   * Anyone with the shared link: send their own monthly cost while the link is open.
+--     It does NOT go into the data until Admin approves it. They can never read
+--     anything back (not even Manpower salaries). The link's secret is never stored,
+--     only its SHA-256 hash.
+--   * Admin Panel -> Tab Access can limit who sees the tab (section at the end).
 -- Amounts must be numbers between 0 and 10,000,000. Others needs a short note.
 -- A month can be saved only after it has ended (Dhaka time): December opens on 1 January.
 -- The tables are closed to the website's anon key; the functions below are the only way in.
@@ -37,23 +41,50 @@ CREATE INDEX IF NOT EXISTS staff_monthly_cost_emp_idx ON public.staff_monthly_co
 ALTER TABLE public.staff_monthly_cost ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.staff_monthly_cost FROM anon, authenticated;
 
--- One-person links for staff who left before they could use the portal
-CREATE TABLE IF NOT EXISTS public.monthly_cost_links (
+-- An earlier version of this file had one-person links; the shared link below replaces them.
+DROP FUNCTION IF EXISTS public.app_monthly_cost_link_lookup(TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.app_monthly_cost_link_create(TEXT, TEXT, TEXT, TEXT, TEXT[], INT);
+DROP FUNCTION IF EXISTS public.app_monthly_cost_link_list(TEXT);
+DROP FUNCTION IF EXISTS public.app_monthly_cost_link_revoke(TEXT, UUID);
+DROP FUNCTION IF EXISTS public.app_monthly_cost_link_get(TEXT);
+DROP FUNCTION IF EXISTS public.app_monthly_cost_link_submit(TEXT, JSONB);
+DROP FUNCTION IF EXISTS public._monthly_cost_write(TEXT, TEXT, TEXT, JSONB, TEXT[]);
+DROP TABLE IF EXISTS public.monthly_cost_links;
+
+-- Shared links (one link for everyone who left; Admin can close it any time)
+CREATE TABLE IF NOT EXISTS public.monthly_cost_forms (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   token_hash TEXT NOT NULL UNIQUE,                 -- sha256 of the secret in the link
-  emp_id TEXT NOT NULL,
-  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
-  designation TEXT NOT NULL DEFAULT '',
-  months TEXT[] NOT NULL CHECK (cardinality(months) BETWEEN 1 AND 12),
+  fy_start INT NOT NULL CHECK (fy_start BETWEEN 2000 AND 2100),
   expires_at TIMESTAMPTZ NOT NULL,
   created_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  submitted_at TIMESTAMPTZ,
-  revoked_at TIMESTAMPTZ
+  closed_at TIMESTAMPTZ
 );
-CREATE INDEX IF NOT EXISTS monthly_cost_links_emp_idx ON public.monthly_cost_links (emp_id);
-ALTER TABLE public.monthly_cost_links ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.monthly_cost_links FROM anon, authenticated;
+ALTER TABLE public.monthly_cost_forms ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.monthly_cost_forms FROM anon, authenticated;
+
+-- What people send through a shared link. Waits here until Admin approves it.
+CREATE TABLE IF NOT EXISTS public.monthly_cost_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  form_id UUID NOT NULL REFERENCES public.monthly_cost_forms(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 2 AND 120),
+  emp_id TEXT NOT NULL DEFAULT '' CHECK (length(emp_id) <= 20),   -- as typed (may be empty)
+  designation TEXT NOT NULL DEFAULT '' CHECK (length(designation) <= 60),
+  contact TEXT NOT NULL DEFAULT '' CHECK (length(contact) <= 120),  -- mobile or email, to reach them
+  rows JSONB NOT NULL,                                               -- checked amounts, see _monthly_cost_clean
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+  approved_emp_id TEXT,                                              -- the ID the months were saved under
+  approved_user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  review_note TEXT NOT NULL DEFAULT '' CHECK (length(review_note) <= 300),
+  reviewed_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS monthly_cost_requests_status_idx ON public.monthly_cost_requests (status, created_at);
+CREATE INDEX IF NOT EXISTS monthly_cost_requests_emp_idx ON public.monthly_cost_requests (approved_emp_id);
+ALTER TABLE public.monthly_cost_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.monthly_cost_requests FROM anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- Helpers (not callable from the website)
@@ -106,56 +137,71 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public._monthly_cost_row_json(public.staff_monthly_cost) FROM PUBLIC, anon, authenticated;
 
--- Checks every row first, then writes them all (so a bad row saves nothing).
--- p_allowed NULL = any month up to this month. Answers 'OK' or 'INVALID_INPUT'.
-CREATE OR REPLACE FUNCTION public._monthly_cost_write(p_user_id TEXT, p_emp_id TEXT, p_source TEXT, p_rows JSONB, p_allowed TEXT[])
-RETURNS TEXT
+-- Checks a list of months and amounts. Answers the cleaned list, or NULL when anything is wrong.
+-- p_allowed NULL = any month that has ended.
+CREATE OR REPLACE FUNCTION public._monthly_cost_clean(p_rows JSONB, p_allowed TEXT[])
+RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
 DECLARE
   v_now_month TEXT := public._monthly_cost_month_now();
-  v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
   r JSONB;
   v_month TEXT;
   v_sal NUMERIC; v_conv NUMERIC; v_oth NUMERIC; v_note TEXT;
   v_clean JSONB := '[]'::jsonb;
 BEGIN
-  IF v_emp = '' THEN RETURN 'INVALID_INPUT'; END IF;
   IF p_rows IS NULL OR jsonb_typeof(p_rows) <> 'array' OR jsonb_array_length(p_rows) = 0 OR jsonb_array_length(p_rows) > 12 THEN
-    RETURN 'INVALID_INPUT';
+    RETURN NULL;
   END IF;
-
   FOR r IN SELECT * FROM jsonb_array_elements(p_rows) LOOP
-    IF jsonb_typeof(r) <> 'object' THEN RETURN 'INVALID_INPUT'; END IF;
+    IF jsonb_typeof(r) <> 'object' THEN RETURN NULL; END IF;
     v_month := r->>'month';
-    IF v_month IS NULL OR v_month !~ '^\d{4}-(0[1-9]|1[0-2])$' OR v_month >= v_now_month THEN RETURN 'INVALID_INPUT'; END IF;
-    IF p_allowed IS NOT NULL AND NOT (v_month = ANY (p_allowed)) THEN RETURN 'INVALID_INPUT'; END IF;
-    IF v_clean @> jsonb_build_array(jsonb_build_object('month', v_month)) THEN RETURN 'INVALID_INPUT'; END IF;  -- same month twice
+    -- a month can be filled only once it has ended
+    IF v_month IS NULL OR v_month !~ '^\d{4}-(0[1-9]|1[0-2])$' OR v_month >= v_now_month THEN RETURN NULL; END IF;
+    IF p_allowed IS NOT NULL AND NOT (v_month = ANY (p_allowed)) THEN RETURN NULL; END IF;
+    IF v_clean @> jsonb_build_array(jsonb_build_object('month', v_month)) THEN RETURN NULL; END IF;  -- same month twice
     BEGIN
       v_sal  := COALESCE((r->>'salary')::NUMERIC, 0);
       v_conv := COALESCE((r->>'conveyance')::NUMERIC, 0);
       v_oth  := COALESCE((r->>'others')::NUMERIC, 0);
-    EXCEPTION WHEN OTHERS THEN RETURN 'INVALID_INPUT';
+    EXCEPTION WHEN OTHERS THEN RETURN NULL;
     END;
     -- 'NaN' casts to NUMERIC, so check it is a real number in range
     IF v_sal IS NULL OR v_conv IS NULL OR v_oth IS NULL
        OR v_sal = 'NaN'::NUMERIC OR v_conv = 'NaN'::NUMERIC OR v_oth = 'NaN'::NUMERIC
        OR v_sal < 0 OR v_conv < 0 OR v_oth < 0
        OR v_sal > 10000000 OR v_conv > 10000000 OR v_oth > 10000000 THEN
-      RETURN 'INVALID_INPUT';
+      RETURN NULL;
     END IF;
     v_note := left(btrim(COALESCE(r->>'othersNote', '')), 200);
-    IF v_oth > 0 AND v_note = '' THEN RETURN 'INVALID_INPUT'; END IF;
+    IF v_oth > 0 AND v_note = '' THEN RETURN NULL; END IF;
     IF v_oth = 0 THEN v_note := ''; END IF;
     v_clean := v_clean || jsonb_build_array(jsonb_build_object(
-      'month', v_month, 'salary', round(v_sal, 2), 'conveyance', round(v_conv, 2), 'others', round(v_oth, 2), 'note', v_note));
+      'month', v_month, 'salary', round(v_sal, 2), 'conveyance', round(v_conv, 2), 'others', round(v_oth, 2), 'othersNote', v_note));
   END LOOP;
+  RETURN v_clean;
+END;
+$$;
+REVOKE ALL ON FUNCTION public._monthly_cost_clean(JSONB, TEXT[]) FROM PUBLIC, anon, authenticated;
 
+-- Checks every row first, then writes them all (so a bad row saves nothing). Answers 'OK' or 'INVALID_INPUT'.
+CREATE OR REPLACE FUNCTION public._monthly_cost_write(p_user_id TEXT, p_emp_id TEXT, p_source TEXT, p_rows JSONB)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
+  v_clean JSONB := public._monthly_cost_clean(p_rows, NULL);
+  r JSONB;
+BEGIN
+  IF v_emp = '' OR v_clean IS NULL THEN RETURN 'INVALID_INPUT'; END IF;
   FOR r IN SELECT * FROM jsonb_array_elements(v_clean) LOOP
     INSERT INTO public.staff_monthly_cost (user_id, emp_id, month, salary, conveyance, others, others_note, source)
-    VALUES (p_user_id, v_emp, r->>'month', (r->>'salary')::NUMERIC, (r->>'conveyance')::NUMERIC, (r->>'others')::NUMERIC, r->>'note', p_source)
+    VALUES (p_user_id, v_emp, r->>'month', (r->>'salary')::NUMERIC, (r->>'conveyance')::NUMERIC, (r->>'others')::NUMERIC, r->>'othersNote', p_source)
     ON CONFLICT (owner_key, month) DO UPDATE
       SET emp_id = EXCLUDED.emp_id, salary = EXCLUDED.salary, conveyance = EXCLUDED.conveyance,
           others = EXCLUDED.others, others_note = EXCLUDED.others_note, source = EXCLUDED.source, updated_at = now();
@@ -163,7 +209,7 @@ BEGIN
   RETURN 'OK';
 END;
 $$;
-REVOKE ALL ON FUNCTION public._monthly_cost_write(TEXT, TEXT, TEXT, JSONB, TEXT[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._monthly_cost_write(TEXT, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
 
 -- Manpower salary / conveyance of one staff ID, as a starting point (NULL when none)
 CREATE OR REPLACE FUNCTION public._monthly_cost_defaults(p_emp_id TEXT)
@@ -192,6 +238,7 @@ DECLARE
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
   IF v_user.id IS NULL OR p_fy_start IS NULL OR p_fy_start NOT BETWEEN 2000 AND 2100 THEN RETURN NULL; END IF;
+  IF NOT public._monthly_cost_tab_ok(v_user) THEN RETURN NULL; END IF;
   RETURN jsonb_build_object(
     'defaults', public._monthly_cost_defaults(v_user.emp_id),
     'rows', COALESCE((
@@ -218,10 +265,10 @@ DECLARE
   v_user public.users;
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF v_user.id IS NULL THEN RETURN 'NO_ACCESS'; END IF;
+  IF v_user.id IS NULL OR NOT public._monthly_cost_tab_ok(v_user) THEN RETURN 'NO_ACCESS'; END IF;
   -- Admin has no salary of their own here
   IF v_user.role = 'ADMIN' THEN RETURN 'NO_ACCESS'; END IF;
-  RETURN public._monthly_cost_write(v_user.id, v_user.emp_id, 'PORTAL', p_rows, NULL);
+  RETURN public._monthly_cost_write(v_user.id, v_user.emp_id, 'PORTAL', p_rows);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.app_monthly_cost_save(TEXT, JSONB) FROM PUBLIC;
@@ -230,7 +277,7 @@ GRANT EXECUTE ON FUNCTION public.app_monthly_cost_save(TEXT, JSONB) TO anon, aut
 -- ----------------------------------------------------------------------------
 -- Admin, Assistant Director and above: everyone for one financial year.
 -- Every active non-Admin user (so the ones who have not submitted show up too),
--- plus everyone who was sent a link (staff who left), with their rows.
+-- plus staff who left whose shared-link entries Admin approved, with their rows.
 -- NULL for anyone else.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.app_monthly_cost_all(p_session TEXT, p_fy_start INT)
@@ -246,6 +293,7 @@ DECLARE
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
   IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE OR p_fy_start IS NULL OR p_fy_start NOT BETWEEN 2000 AND 2100 THEN RETURN NULL; END IF;
+  IF NOT public._monthly_cost_tab_ok(v_user) THEN RETURN NULL; END IF;
   v_from := format('%s-07', p_fy_start);
   v_to   := format('%s-06', p_fy_start + 1);
   RETURN COALESCE((
@@ -267,26 +315,25 @@ BEGIN
       UNION ALL
       SELECT jsonb_build_object(
         'userId', 'link:' || l.emp_id, 'empId', l.emp_id, 'name', l.name, 'designation', l.designation, 'viaLink', true,
-        'active', false, 'months', to_jsonb(l.months),   -- they are only expected for these months
+        'active', false, 'months', to_jsonb(l.months),   -- only expected for the months they sent
         'rows', COALESCE((
           SELECT jsonb_agg(public._monthly_cost_row_json(c) ORDER BY c.month)
           FROM public.staff_monthly_cost c
           WHERE c.user_id IS NULL AND c.emp_id = l.emp_id AND c.month BETWEEN v_from AND v_to
         ), '[]'::jsonb))
       FROM (
-        -- one entry per person sent a link for this year: name from their latest link,
-        -- months = every month on their links that were not cancelled
-        SELECT DISTINCT ON (k.emp_id) k.emp_id, k.name, k.designation,
+        -- staff who left (no account) with approved entries this year: name from their latest approved entry
+        SELECT DISTINCT ON (q.approved_emp_id) q.approved_emp_id AS emp_id, q.name, q.designation,
           ARRAY(
-            SELECT DISTINCT m FROM public.monthly_cost_links k2, unnest(k2.months) m
-            WHERE k2.emp_id = k.emp_id AND k2.revoked_at IS NULL AND m BETWEEN v_from AND v_to
-            ORDER BY m
+            SELECT c.month FROM public.staff_monthly_cost c
+            WHERE c.user_id IS NULL AND c.emp_id = q.approved_emp_id AND c.month BETWEEN v_from AND v_to
+            ORDER BY c.month
           ) AS months
-        FROM public.monthly_cost_links k
-        WHERE EXISTS (SELECT 1 FROM unnest(k.months) m WHERE m BETWEEN v_from AND v_to)
-          -- someone who rejoined is listed once, under their account
-          AND NOT EXISTS (SELECT 1 FROM public.users u WHERE upper(u.emp_id) = k.emp_id AND u.status = 'ACTIVE')
-        ORDER BY k.emp_id, k.created_at DESC
+        FROM public.monthly_cost_requests q
+        WHERE q.status = 'APPROVED' AND q.approved_user_id IS NULL
+          AND EXISTS (SELECT 1 FROM public.staff_monthly_cost c
+                      WHERE c.user_id IS NULL AND c.emp_id = q.approved_emp_id AND c.month BETWEEN v_from AND v_to)
+        ORDER BY q.approved_emp_id, q.reviewed_at DESC
       ) l
     ) p
   ), '[]'::jsonb);
@@ -296,38 +343,27 @@ REVOKE ALL ON FUNCTION public.app_monthly_cost_all(TEXT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_monthly_cost_all(TEXT, INT) TO anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- LINKS for staff who left (Admin, Assistant Director and above)
+-- SHARED LINK for staff who left (Admin only)
 -- ----------------------------------------------------------------------------
 
--- Look up a staff ID in the HR records to fill the name and designation.
-CREATE OR REPLACE FUNCTION public.app_monthly_cost_link_lookup(p_session TEXT, p_emp_id TEXT)
-RETURNS JSONB
+CREATE OR REPLACE FUNCTION public._monthly_cost_admin(p_session TEXT)
+RETURNS public.users
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
 DECLARE
   v_user public.users;
-  v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE OR v_emp = '' THEN RETURN NULL; END IF;
-  RETURN (
-    SELECT jsonb_build_object('name', COALESCE(s.name, ''), 'designation', COALESCE(s.designation, ''),
-      'hasAccount', EXISTS (SELECT 1 FROM public.users u WHERE upper(u.emp_id) = v_emp AND u.status = 'ACTIVE'))
-    FROM (SELECT 1) one
-    LEFT JOIN public.staff_records s ON upper(s.emp_id) = v_emp
-  );
+  IF v_user.id IS NULL OR COALESCE(v_user.role, '') <> 'ADMIN' THEN RETURN NULL; END IF;
+  RETURN v_user;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_monthly_cost_link_lookup(TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_monthly_cost_link_lookup(TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public._monthly_cost_admin(TEXT) FROM PUBLIC, anon, authenticated;
 
--- Make a link. Answers { token } (the secret, shown once) or { error }.
--- Any earlier open link for the same staff ID is revoked, so only one works at a time.
-CREATE OR REPLACE FUNCTION public.app_monthly_cost_link_create(
-  p_session TEXT, p_emp_id TEXT, p_name TEXT, p_designation TEXT, p_months TEXT[], p_days INT
-)
+-- Make a shared link for one financial year. Answers { token } (the secret, shown once) or { error }.
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_form_create(p_session TEXT, p_fy_start INT, p_days INT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -335,145 +371,358 @@ SET search_path = public, extensions
 AS $$
 DECLARE
   v_user public.users;
-  v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
-  v_name TEXT := btrim(COALESCE(p_name, ''));
-  v_now_month TEXT := public._monthly_cost_month_now();
   v_token TEXT;
-  m TEXT;
 BEGIN
-  v_user := public._monthly_cost_caller(p_session);
-  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE THEN RETURN jsonb_build_object('error', 'NO_ACCESS'); END IF;
-  IF v_emp !~ '^[A-Z]{2,5}-?\d{1,8}$' OR v_name = '' OR length(v_name) > 120 THEN
+  v_user := public._monthly_cost_admin(p_session);
+  IF v_user.id IS NULL THEN RETURN jsonb_build_object('error', 'NO_ACCESS'); END IF;
+  IF p_fy_start IS NULL OR p_fy_start NOT BETWEEN 2000 AND 2100 OR p_days IS NULL OR p_days NOT BETWEEN 1 AND 60 THEN
     RETURN jsonb_build_object('error', 'INVALID_INPUT');
   END IF;
-  IF p_days IS NULL OR p_days NOT BETWEEN 1 AND 30 THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
-  IF p_months IS NULL OR cardinality(p_months) NOT BETWEEN 1 AND 12 THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
-  FOREACH m IN ARRAY p_months LOOP
-    IF m IS NULL OR m !~ '^\d{4}-(0[1-9]|1[0-2])$' OR m >= v_now_month THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
-  END LOOP;
-  -- people who can log in fill the tab themselves
-  IF EXISTS (SELECT 1 FROM public.users u WHERE upper(u.emp_id) = v_emp AND u.status = 'ACTIVE') THEN
-    RETURN jsonb_build_object('error', 'HAS_ACCOUNT');
-  END IF;
-
-  UPDATE public.monthly_cost_links SET revoked_at = now()
-  WHERE emp_id = v_emp AND revoked_at IS NULL AND submitted_at IS NULL;
-
   v_token := encode(gen_random_bytes(24), 'hex');   -- 192 bits
-  INSERT INTO public.monthly_cost_links (token_hash, emp_id, name, designation, months, expires_at, created_by)
-  VALUES (encode(digest(v_token, 'sha256'), 'hex'), v_emp, v_name, left(btrim(COALESCE(p_designation, '')), 60),
-          (SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(p_months) x), now() + make_interval(days => p_days), v_user.id);
+  INSERT INTO public.monthly_cost_forms (token_hash, fy_start, expires_at, created_by)
+  VALUES (encode(digest(v_token, 'sha256'), 'hex'), p_fy_start, now() + make_interval(days => p_days), v_user.id);
   RETURN jsonb_build_object('token', v_token);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_monthly_cost_link_create(TEXT, TEXT, TEXT, TEXT, TEXT[], INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_monthly_cost_link_create(TEXT, TEXT, TEXT, TEXT, TEXT[], INT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_form_create(TEXT, INT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_form_create(TEXT, INT, INT) TO anon, authenticated;
 
--- Every link with its state (never the secret). NULL for anyone else.
-CREATE OR REPLACE FUNCTION public.app_monthly_cost_link_list(p_session TEXT)
-RETURNS JSONB
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, extensions
-AS $$
-DECLARE
-  v_user public.users;
-BEGIN
-  v_user := public._monthly_cost_caller(p_session);
-  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE THEN RETURN NULL; END IF;
-  RETURN COALESCE((
-    SELECT jsonb_agg(jsonb_build_object(
-      'id', l.id, 'empId', l.emp_id, 'name', l.name, 'designation', l.designation, 'months', to_jsonb(l.months),
-      'createdAt', l.created_at, 'expiresAt', l.expires_at, 'submittedAt', l.submitted_at, 'revokedAt', l.revoked_at,
-      'createdBy', (SELECT u.name FROM public.users u WHERE u.id = l.created_by),
-      'state', CASE WHEN l.submitted_at IS NOT NULL THEN 'SUBMITTED'
-                    WHEN l.revoked_at IS NOT NULL THEN 'REVOKED'
-                    WHEN l.expires_at <= now() THEN 'EXPIRED'
-                    ELSE 'OPEN' END
-    ) ORDER BY l.created_at DESC)
-    FROM public.monthly_cost_links l
-  ), '[]'::jsonb);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.app_monthly_cost_link_list(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_monthly_cost_link_list(TEXT) TO anon, authenticated;
-
-CREATE OR REPLACE FUNCTION public.app_monthly_cost_link_revoke(p_session TEXT, p_id UUID)
+-- Close a shared link: it stops taking new entries (entries already sent stay for review).
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_form_close(p_session TEXT, p_id UUID)
 RETURNS TEXT
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
-DECLARE
-  v_user public.users;
 BEGIN
-  v_user := public._monthly_cost_caller(p_session);
-  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE THEN RETURN 'NO_ACCESS'; END IF;
-  UPDATE public.monthly_cost_links SET revoked_at = now()
-  WHERE id = p_id AND revoked_at IS NULL AND submitted_at IS NULL;
+  IF (public._monthly_cost_admin(p_session)).id IS NULL THEN RETURN 'NO_ACCESS'; END IF;
+  UPDATE public.monthly_cost_forms SET closed_at = now() WHERE id = p_id AND closed_at IS NULL;
   RETURN 'OK';
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_monthly_cost_link_revoke(TEXT, UUID) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_monthly_cost_link_revoke(TEXT, UUID) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_form_close(TEXT, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_form_close(TEXT, UUID) TO anon, authenticated;
 
--- ----------------------------------------------------------------------------
--- PUBLIC (no login): the page the link opens.
--- ----------------------------------------------------------------------------
-
--- What the link is for. Answers { state: 'OPEN', ... } with the person's details,
--- or just { state } = 'INVALID' | 'EXPIRED' | 'SUBMITTED' | 'REVOKED' with nothing else.
-CREATE OR REPLACE FUNCTION public.app_monthly_cost_link_get(p_token TEXT)
+-- Admin view: every shared link (never the secret) and every entry sent, with what our
+-- records say about the typed ID (HR name, Manpower salary, account) to help check it.
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_requests(p_session TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
-DECLARE
-  l public.monthly_cost_links%ROWTYPE;
 BEGIN
-  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{48}$' THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
-  SELECT * INTO l FROM public.monthly_cost_links WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex');
-  IF NOT FOUND THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
-  IF l.submitted_at IS NOT NULL THEN RETURN jsonb_build_object('state', 'SUBMITTED', 'name', l.name); END IF;
-  IF l.revoked_at IS NOT NULL THEN RETURN jsonb_build_object('state', 'REVOKED'); END IF;
-  IF l.expires_at <= now() THEN RETURN jsonb_build_object('state', 'EXPIRED'); END IF;
+  IF (public._monthly_cost_admin(p_session)).id IS NULL THEN RETURN NULL; END IF;
   RETURN jsonb_build_object(
-    'state', 'OPEN', 'empId', l.emp_id, 'name', l.name, 'designation', l.designation,
-    'months', to_jsonb(l.months), 'expiresAt', l.expires_at,
-    'defaults', public._monthly_cost_defaults(l.emp_id)
+    'forms', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', f.id, 'fyStart', f.fy_start, 'createdAt', f.created_at, 'expiresAt', f.expires_at, 'closedAt', f.closed_at,
+        'open', f.closed_at IS NULL AND f.expires_at > now(),
+        'entries', (SELECT count(*) FROM public.monthly_cost_requests q WHERE q.form_id = f.id)
+      ) ORDER BY f.created_at DESC)
+      FROM public.monthly_cost_forms f
+    ), '[]'::jsonb),
+    'requests', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', q.id, 'name', q.name, 'empId', q.emp_id, 'designation', q.designation, 'contact', q.contact,
+        'rows', q.rows, 'status', q.status, 'approvedEmpId', q.approved_emp_id, 'reviewNote', q.review_note,
+        'reviewedAt', q.reviewed_at, 'createdAt', q.created_at,
+        'reviewedBy', (SELECT u.name FROM public.users u WHERE u.id = q.reviewed_by),
+        'records', CASE WHEN btrim(q.emp_id) = '' THEN NULL ELSE jsonb_build_object(
+          'hrName', (SELECT s.name FROM public.staff_records s WHERE upper(s.emp_id) = upper(btrim(q.emp_id)) LIMIT 1),
+          'account', (SELECT u.status FROM public.users u WHERE upper(u.emp_id) = upper(btrim(q.emp_id)) LIMIT 1),
+          'manpower', public._monthly_cost_defaults(q.emp_id)
+        ) END
+      ) ORDER BY (q.status = 'PENDING') DESC, q.created_at DESC)
+      FROM public.monthly_cost_requests q
+    ), '[]'::jsonb)
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_monthly_cost_link_get(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_monthly_cost_link_get(TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_requests(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_requests(TEXT) TO anon, authenticated;
 
--- Submit once. Answers 'OK', 'INVALID_INPUT', or the link state when it cannot be used.
-CREATE OR REPLACE FUNCTION public.app_monthly_cost_link_submit(p_token TEXT, p_rows JSONB)
+-- Approve or reject one entry. Approving saves its months into the data (so they show in the
+-- review and the Excel file) under p_emp_id: the staff ID Admin confirmed, or, when nobody knows
+-- it, leave it empty and a NO-ID-... key is made so the person can still be counted.
+-- If the ID belongs to an account (active or not), the months are saved under that account.
+-- Answers 'OK', 'NO_ACCESS', 'NOT_PENDING' or 'INVALID_INPUT'.
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_request_review(
+  p_session TEXT, p_id UUID, p_approve BOOLEAN, p_emp_id TEXT, p_name TEXT, p_note TEXT
+)
 RETURNS TEXT
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
 DECLARE
-  l public.monthly_cost_links%ROWTYPE;
+  v_user public.users;
+  q public.monthly_cost_requests%ROWTYPE;
+  v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
+  v_name TEXT := btrim(COALESCE(p_name, ''));
+  v_uid TEXT;
   v_result TEXT;
 BEGIN
-  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{48}$' THEN RETURN 'INVALID'; END IF;
-  -- lock the link row so two tabs cannot both submit
-  SELECT * INTO l FROM public.monthly_cost_links WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex') FOR UPDATE;
-  IF NOT FOUND THEN RETURN 'INVALID'; END IF;
-  IF l.submitted_at IS NOT NULL THEN RETURN 'SUBMITTED'; END IF;
-  IF l.revoked_at IS NOT NULL THEN RETURN 'REVOKED'; END IF;
-  IF l.expires_at <= now() THEN RETURN 'EXPIRED'; END IF;
-  -- every month on the link must be filled
-  IF p_rows IS NULL OR jsonb_typeof(p_rows) <> 'array' OR jsonb_array_length(p_rows) <> cardinality(l.months) THEN RETURN 'INVALID_INPUT'; END IF;
+  v_user := public._monthly_cost_admin(p_session);
+  IF v_user.id IS NULL THEN RETURN 'NO_ACCESS'; END IF;
+  IF p_approve IS NULL THEN RETURN 'INVALID_INPUT'; END IF;
+  SELECT * INTO q FROM public.monthly_cost_requests WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'INVALID_INPUT'; END IF;
+  IF q.status <> 'PENDING' THEN RETURN 'NOT_PENDING'; END IF;
 
-  v_result := public._monthly_cost_write(NULL, l.emp_id, 'LINK', p_rows, l.months);
+  IF NOT p_approve THEN
+    UPDATE public.monthly_cost_requests
+    SET status = 'REJECTED', review_note = left(btrim(COALESCE(p_note, '')), 300), reviewed_by = v_user.id, reviewed_at = now()
+    WHERE id = q.id;
+    RETURN 'OK';
+  END IF;
+
+  IF v_emp <> '' AND v_emp !~ '^[A-Z]{2,5}-?\d{1,8}$' THEN RETURN 'INVALID_INPUT'; END IF;
+  IF v_emp = '' THEN v_emp := 'NO-ID-' || upper(left(replace(q.id::text, '-', ''), 8)); END IF;
+  IF v_name = '' THEN v_name := q.name; END IF;
+  IF length(v_name) > 120 THEN RETURN 'INVALID_INPUT'; END IF;
+  SELECT u.id INTO v_uid FROM public.users u WHERE upper(u.emp_id) = v_emp LIMIT 1;
+
+  v_result := public._monthly_cost_write(v_uid, v_emp, 'LINK', q.rows);
   IF v_result <> 'OK' THEN RETURN v_result; END IF;
-  UPDATE public.monthly_cost_links SET submitted_at = now() WHERE id = l.id;
+  UPDATE public.monthly_cost_requests
+  SET status = 'APPROVED', name = v_name, approved_emp_id = v_emp, approved_user_id = v_uid,
+      review_note = left(btrim(COALESCE(p_note, '')), 300), reviewed_by = v_user.id, reviewed_at = now()
+  WHERE id = q.id;
   RETURN 'OK';
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_monthly_cost_link_submit(TEXT, JSONB) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_monthly_cost_link_submit(TEXT, JSONB) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_request_review(TEXT, UUID, BOOLEAN, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_request_review(TEXT, UUID, BOOLEAN, TEXT, TEXT, TEXT) TO anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- PUBLIC (no login): the page the shared link opens.
+-- ----------------------------------------------------------------------------
+
+-- Whether the link is open, and which months can be sent. Gives out nothing else.
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_form_get(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  f public.monthly_cost_forms%ROWTYPE;
+  v_now_month TEXT := public._monthly_cost_month_now();
+BEGIN
+  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{48}$' THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
+  SELECT * INTO f FROM public.monthly_cost_forms WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex');
+  IF NOT FOUND THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
+  IF f.closed_at IS NOT NULL OR f.expires_at <= now() THEN RETURN jsonb_build_object('state', 'CLOSED'); END IF;
+  RETURN jsonb_build_object(
+    'state', 'OPEN', 'expiresAt', f.expires_at,
+    'months', (SELECT COALESCE(jsonb_agg(m ORDER BY m), '[]'::jsonb) FROM (
+      SELECT to_char(make_date(f.fy_start, 7, 1) + make_interval(months => i), 'YYYY-MM') AS m
+      FROM generate_series(0, 11) i) x WHERE m < v_now_month)
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_form_get(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_form_get(TEXT) TO anon, authenticated;
+
+-- Send one person's entry. It waits for Admin approval.
+-- Answers 'OK', 'INVALID', 'CLOSED', 'INVALID_INPUT', 'DUPLICATE' or 'FULL'.
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_form_submit(
+  p_token TEXT, p_name TEXT, p_emp_id TEXT, p_designation TEXT, p_contact TEXT, p_rows JSONB
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  f public.monthly_cost_forms%ROWTYPE;
+  v_name TEXT := btrim(regexp_replace(COALESCE(p_name, ''), '\s+', ' ', 'g'));
+  v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
+  v_allowed TEXT[];
+  v_clean JSONB;
+BEGIN
+  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{48}$' THEN RETURN 'INVALID'; END IF;
+  SELECT * INTO f FROM public.monthly_cost_forms WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex') FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'INVALID'; END IF;
+  IF f.closed_at IS NOT NULL OR f.expires_at <= now() THEN RETURN 'CLOSED'; END IF;
+
+  IF length(v_name) NOT BETWEEN 2 AND 120 OR length(v_emp) > 20
+     OR length(btrim(COALESCE(p_designation, ''))) > 60 OR length(btrim(COALESCE(p_contact, ''))) > 120 THEN
+    RETURN 'INVALID_INPUT';
+  END IF;
+  -- only the months of this link's year that have ended
+  v_allowed := ARRAY(SELECT to_char(make_date(f.fy_start, 7, 1) + make_interval(months => i), 'YYYY-MM') FROM generate_series(0, 11) i);
+  v_clean := public._monthly_cost_clean(p_rows, v_allowed);
+  IF v_clean IS NULL THEN RETURN 'INVALID_INPUT'; END IF;
+
+  -- the same person sending twice while the first is still waiting
+  IF EXISTS (SELECT 1 FROM public.monthly_cost_requests q
+             WHERE q.form_id = f.id AND q.status = 'PENDING'
+               AND lower(q.name) = lower(v_name) AND upper(q.emp_id) = v_emp) THEN
+    RETURN 'DUPLICATE';
+  END IF;
+  -- a link that leaks cannot flood the list
+  IF (SELECT count(*) FROM public.monthly_cost_requests q WHERE q.form_id = f.id) >= 300 THEN RETURN 'FULL'; END IF;
+
+  INSERT INTO public.monthly_cost_requests (form_id, name, emp_id, designation, contact, rows)
+  VALUES (f.id, v_name, v_emp, btrim(COALESCE(p_designation, '')), btrim(COALESCE(p_contact, '')), v_clean);
+  RETURN 'OK';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_form_submit(TEXT, TEXT, TEXT, TEXT, TEXT, JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_form_submit(TEXT, TEXT, TEXT, TEXT, TEXT, JSONB) TO anon, authenticated;
+
+-- ============================================================================
+-- TAB ACCESS: adds Monthly Cost to Admin Panel -> Tab Access (ALL / ADMIN / Individual / EXCEPT / NONE).
+-- Needs supabase_tab_access.sql to have been run before. Until Admin saves a choice,
+-- everyone has the tab (the old rule).
+-- ============================================================================
+ALTER TABLE public.tab_access_mode DROP CONSTRAINT IF EXISTS tab_access_mode_tab_key_check;
+ALTER TABLE public.tab_access_mode ADD CONSTRAINT tab_access_mode_tab_key_check CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost'));
+ALTER TABLE public.tab_access_users DROP CONSTRAINT IF EXISTS tab_access_users_tab_key_check;
+ALTER TABLE public.tab_access_users ADD CONSTRAINT tab_access_users_tab_key_check CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost'));
+ALTER TABLE public.tab_access_except DROP CONSTRAINT IF EXISTS tab_access_except_tab_key_check;
+ALTER TABLE public.tab_access_except ADD CONSTRAINT tab_access_except_tab_key_check CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost'));
+
+-- May this person use Monthly Cost? Everyone, until Admin saves a choice in Tab Access.
+CREATE OR REPLACE FUNCTION public._monthly_cost_tab_ok(p_user public.users)
+RETURNS BOOLEAN
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+BEGIN
+  IF p_user.id IS NULL THEN RETURN FALSE; END IF;
+  IF public._tab_mode('monthly_cost') IS NULL THEN RETURN TRUE; END IF;
+  RETURN COALESCE(public._tab_allowed(p_user, 'monthly_cost'), FALSE);
+END;
+$$;
+REVOKE ALL ON FUNCTION public._monthly_cost_tab_ok(public.users) FROM PUBLIC, anon, authenticated;
+
+-- (the three functions below are the ones from supabase_tab_access.sql with monthly_cost added)
+CREATE OR REPLACE FUNCTION public.app_my_tabs(p_session TEXT, p_as_user_id TEXT DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_user public.users%ROWTYPE;
+BEGIN
+  SELECT u.* INTO v_user
+  FROM public.user_sessions s JOIN public.users u ON u.id = s.user_id
+  WHERE s.token_hash = encode(digest(COALESCE(p_session, ''), 'sha256'), 'hex')
+    AND s.expires_at > NOW() AND u.status = 'ACTIVE';
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF v_user.role = 'ADMIN' AND NULLIF(btrim(COALESCE(p_as_user_id, '')), '') IS NOT NULL THEN
+    SELECT u.* INTO v_user FROM public.users u WHERE u.id = btrim(p_as_user_id) AND u.status = 'ACTIVE';
+    IF NOT FOUND THEN RETURN NULL; END IF;
+  END IF;
+  RETURN (
+    SELECT jsonb_object_agg(k, jsonb_build_object('mode', public._tab_mode(k), 'listed', public._tab_listed(v_user.id, k), 'excluded', public._tab_excluded(v_user.id, k)))
+    FROM unnest(ARRAY['manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost']) AS k
+  );
+END;
+$$;
+
+-- Admin only: every tab's saved choice and people list
+CREATE OR REPLACE FUNCTION public.app_tab_access_get(p_session TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_user public.users%ROWTYPE;
+BEGIN
+  SELECT u.* INTO v_user
+  FROM public.user_sessions s JOIN public.users u ON u.id = s.user_id
+  WHERE s.token_hash = encode(digest(COALESCE(p_session, ''), 'sha256'), 'hex')
+    AND s.expires_at > NOW() AND u.status = 'ACTIVE';
+  IF NOT FOUND OR v_user.role <> 'ADMIN' THEN RETURN NULL; END IF;
+  RETURN (
+    SELECT jsonb_object_agg(k, jsonb_build_object('mode', public._tab_mode(k), 'userIds', public._tab_list(k), 'exceptIds', COALESCE((SELECT jsonb_agg(e.user_id) FROM public.tab_access_except e WHERE e.tab_key = k), '[]'::jsonb)))
+    FROM unnest(ARRAY['manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost']) AS k
+  );
+END;
+$$;
+
+-- Admin only. p_mode NULL = back to the old rule. p_user_ids / p_except_ids NULL = leave that people list as it is.
+-- Returns OK / NO_ACCESS / FORBIDDEN / INVALID_INPUT
+DROP FUNCTION IF EXISTS public.app_tab_access_set(TEXT, TEXT, TEXT, JSONB);
+CREATE OR REPLACE FUNCTION public.app_tab_access_set(p_session TEXT, p_tab_key TEXT, p_mode TEXT, p_user_ids JSONB, p_except_ids JSONB DEFAULT NULL)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_user public.users%ROWTYPE;
+BEGIN
+  SELECT u.* INTO v_user
+  FROM public.user_sessions s JOIN public.users u ON u.id = s.user_id
+  WHERE s.token_hash = encode(digest(COALESCE(p_session, ''), 'sha256'), 'hex')
+    AND s.expires_at > NOW() AND u.status = 'ACTIVE';
+  IF NOT FOUND THEN RETURN 'NO_ACCESS'; END IF;
+  IF v_user.role <> 'ADMIN' THEN RETURN 'FORBIDDEN'; END IF;
+  IF p_tab_key NOT IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost') THEN RETURN 'INVALID_INPUT'; END IF;
+  IF p_mode IS NOT NULL AND p_mode NOT IN ('ALL', 'ADMIN', 'INDIVIDUAL', 'EXCEPT', 'NONE') THEN RETURN 'INVALID_INPUT'; END IF;
+  IF p_user_ids IS NOT NULL AND jsonb_typeof(p_user_ids) <> 'array' THEN RETURN 'INVALID_INPUT'; END IF;
+  IF p_except_ids IS NOT NULL AND jsonb_typeof(p_except_ids) <> 'array' THEN RETURN 'INVALID_INPUT'; END IF;
+
+  IF p_mode IS NULL THEN
+    DELETE FROM public.tab_access_mode WHERE tab_key = p_tab_key;
+  ELSE
+    INSERT INTO public.tab_access_mode (tab_key, mode, updated_by) VALUES (p_tab_key, p_mode, v_user.id)
+    ON CONFLICT (tab_key) DO UPDATE SET mode = EXCLUDED.mode, updated_by = EXCLUDED.updated_by, updated_at = now();
+  END IF;
+
+  IF p_user_ids IS NOT NULL THEN
+    -- Admin never needs to be on a list
+    IF p_tab_key = 'proposals' THEN
+      DELETE FROM public.proposal_access WHERE user_id IS NOT NULL;
+      INSERT INTO public.proposal_access (user_id, granted_by)
+      SELECT u.id, v_user.id FROM public.users u WHERE u.id IN (SELECT jsonb_array_elements_text(p_user_ids)) AND u.role <> 'ADMIN' AND u.status = 'ACTIVE';
+    ELSIF p_tab_key = 'invoices' THEN
+      DELETE FROM public.invoice_access WHERE user_id IS NOT NULL;
+      INSERT INTO public.invoice_access (user_id, granted_by)
+      SELECT u.id, v_user.id FROM public.users u WHERE u.id IN (SELECT jsonb_array_elements_text(p_user_ids)) AND u.role <> 'ADMIN' AND u.status = 'ACTIVE';
+    ELSIF p_tab_key = 'tenders' THEN
+      DELETE FROM public.tender_agent_access WHERE user_id IS NOT NULL;
+      INSERT INTO public.tender_agent_access (user_id, granted_by)
+      SELECT u.id, v_user.id FROM public.users u WHERE u.id IN (SELECT jsonb_array_elements_text(p_user_ids)) AND u.role <> 'ADMIN' AND u.status = 'ACTIVE';
+    ELSIF p_tab_key = 'manpower' THEN
+      DELETE FROM public.manpower_access WHERE user_id IS NOT NULL;
+      INSERT INTO public.manpower_access (user_id, granted_by)
+      SELECT u.id, v_user.id FROM public.users u WHERE u.id IN (SELECT jsonb_array_elements_text(p_user_ids)) AND u.role <> 'ADMIN' AND u.status = 'ACTIVE';
+    ELSE
+      DELETE FROM public.tab_access_users WHERE tab_key = p_tab_key;
+      INSERT INTO public.tab_access_users (tab_key, user_id, granted_by)
+      SELECT p_tab_key, u.id, v_user.id FROM public.users u WHERE u.id IN (SELECT jsonb_array_elements_text(p_user_ids)) AND u.role <> 'ADMIN' AND u.status = 'ACTIVE';
+    END IF;
+  END IF;
+
+  IF p_except_ids IS NOT NULL THEN
+    DELETE FROM public.tab_access_except WHERE tab_key = p_tab_key;
+    INSERT INTO public.tab_access_except (tab_key, user_id, granted_by)
+    SELECT p_tab_key, u.id, v_user.id FROM public.users u WHERE u.id IN (SELECT jsonb_array_elements_text(p_except_ids)) AND u.role <> 'ADMIN' AND u.status = 'ACTIVE';
+  END IF;
+
+  -- keep the old Exam Leave on/off switch in step, so anything still reading it agrees
+  IF p_tab_key = 'exam_leave' AND to_regclass('public.app_flags') IS NOT NULL THEN
+    IF p_mode IN ('ADMIN', 'NONE') THEN
+      INSERT INTO public.app_flags (key, value) VALUES ('exam_leave_enabled', 'false') ON CONFLICT (key) DO UPDATE SET value = 'false';
+    ELSIF p_mode IN ('ALL', 'INDIVIDUAL') THEN
+      INSERT INTO public.app_flags (key, value) VALUES ('exam_leave_enabled', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true';
+    END IF;
+  END IF;
+  RETURN 'OK';
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.app_my_tabs(TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.app_tab_access_get(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.app_tab_access_set(TEXT, TEXT, TEXT, JSONB, JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_my_tabs(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_tab_access_get(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_tab_access_set(TEXT, TEXT, TEXT, JSONB, JSONB) TO anon, authenticated;

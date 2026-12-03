@@ -339,7 +339,7 @@ export interface ProposalAttachment {
 }
 
 /** Tabs whose access Admin sets (My Tasks, Task Requests, Notifications, My Profile and Team Tasks are basic) */
-export type TabAccessKey = 'manpower' | 'firm_costing' | 'exam_leave' | 'invoices' | 'proposals' | 'tenders';
+export type TabAccessKey = 'manpower' | 'firm_costing' | 'exam_leave' | 'invoices' | 'proposals' | 'tenders' | 'monthly_cost';
 /** ALL = everyone, ADMIN = only Admin, INDIVIDUAL = Admin plus the people on the list, EXCEPT = everyone but the people on the other list, NONE = nobody (switched off) */
 export type TabAccessMode = 'ALL' | 'ADMIN' | 'INDIVIDUAL' | 'EXCEPT' | 'NONE';
 /** What the signed-in person gets for a tab: mode null = Admin has not chosen yet (the old rule applies) */
@@ -494,17 +494,31 @@ export interface MonthlyCostPerson {
   rows: MonthlyCostRow[];
 }
 
-/** A one-person Monthly Cost link for staff who left (the secret itself is never listed). */
-export interface MonthlyCostLink {
+/** A shared Monthly Cost link for staff who left (the secret itself is never listed). */
+export interface MonthlyCostForm {
   id: string;
-  empId: string;
-  name: string;
-  designation: string;
-  months: string[];
+  fyStart: number;
   createdAt: string;
   expiresAt: string;
-  submittedAt: string | null;
-  revokedAt: string | null;
-  createdBy: string | null;
-  state: 'OPEN' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+  closedAt: string | null;
+  open: boolean;
+  entries: number;
+}
+
+/** One entry sent through a shared link, waiting for (or after) Admin's decision. */
+export interface MonthlyCostRequest {
+  id: string;
+  name: string;
+  empId: string;
+  designation: string;
+  contact: string;
+  rows: Pick<MonthlyCostRow, 'month' | 'salary' | 'conveyance' | 'others' | 'othersNote'>[];
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  approvedEmpId: string | null;
+  reviewNote: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  createdAt: string;
+  /** what our records say about the typed ID */
+  records: { hrName: string | null; account: string | null; manpower: { salary: number; conveyance: number } | null } | null;
 }

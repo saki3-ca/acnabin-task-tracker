@@ -142,7 +142,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   const choice = (key: TabAccessKey) => savedChoice(mine, key, isAdminUser);
   // Admin took a tab away while someone is on it: send them home
   useEffect(() => {
-    const tabOf: Partial<Record<TabKey, TabAccessKey>> = { manpower: 'manpower', 'firm-costing': 'firm_costing', 'exam-leave': 'exam_leave', invoices: 'invoices', proposals: 'proposals', tenders: 'tenders' };
+    const tabOf: Partial<Record<TabKey, TabAccessKey>> = { manpower: 'manpower', 'monthly-cost': 'monthly_cost', 'firm-costing': 'firm_costing', 'exam-leave': 'exam_leave', invoices: 'invoices', proposals: 'proposals', tenders: 'tenders' };
     const key = tabOf[activeTab];
     if (key && choice(key) === false) onSelectTab('own');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,6 +160,8 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   const showInvoicesTab = choice('invoices') ?? invoiceAccess;
   const showProposalsTab = choice('proposals') ?? proposalAccess;
   const showTendersTab = choice('tenders') ?? tenderAccess;
+  // Monthly Cost: everyone until Admin saves a choice in Tab Access
+  const showMonthlyCostTab = choice('monthly_cost') ?? true;
 
   // Task Requests, Notifications & My Profile: available for all practice users
   const showRequestsTab = currentUser.role !== 'ADMIN';
@@ -253,13 +255,15 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       )}
 
       {/* Monthly Cost: everyone enters their own; Admin, AD and above also see all submissions */}
-      <button
-        className={`tab-btn ${activeTab === 'monthly-cost' ? 'active' : ''}`}
-        onClick={() => onSelectTab('monthly-cost')}
-      >
-        <Wallet size={15} style={{ marginRight: 6, verticalAlign: 'middle' }} />
-        Monthly Cost
-      </button>
+      {showMonthlyCostTab && (
+        <button
+          className={`tab-btn ${activeTab === 'monthly-cost' ? 'active' : ''}`}
+          onClick={() => onSelectTab('monthly-cost')}
+        >
+          <Wallet size={15} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+          Monthly Cost
+        </button>
+      )}
 
       {/* Firm Costing: Admin, Assistant Director and above */}
       {showFirmCostingTab && (

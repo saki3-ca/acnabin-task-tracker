@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Briefcase, FileText, GraduationCap, Lock, Receipt, Search, Users } from 'lucide-react';
+import { BarChart3, Briefcase, FileText, GraduationCap, Lock, Receipt, Search, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppTheme } from '../../context/ThemeContext';
 import { examLeaveService } from '../../services/examLeaveService';
@@ -55,6 +55,11 @@ const TABS: TabDef[] = [
     key: 'tenders', title: 'Tender Agent', icon: <Search size={18} />,
     description: 'Bank, NGO and IT tender monitoring.',
     defaultRule: 'Only the people added earlier.'
+  },
+  {
+    key: 'monthly_cost', title: 'Monthly Cost', icon: <Wallet size={18} />,
+    description: 'Each person enters their own monthly salary, conveyance and others. Assistant Director and above (and Admin) also see everyone\'s entries and the Excel download; others only ever see their own.',
+    defaultRule: 'Everyone.'
   }
 ];
 

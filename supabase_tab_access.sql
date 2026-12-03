@@ -4,7 +4,7 @@
 -- Run once in Supabase Dashboard -> SQL Editor, AFTER supabase_firm_costing.sql, supabase_firm_costing_v2.sql
 -- and the older access files (proposals, invoices, tender agent, access_v4, exam_leave_switch).
 --
--- Tabs that can be set: manpower, firm_costing, exam_leave, invoices, proposals, tenders.
+-- Tabs that can be set: manpower, firm_costing, exam_leave, invoices, proposals, tenders, monthly_cost.
 -- Basic tabs (My Tasks, Task Requests, Notifications, My Profile, Team Tasks) are not part of this.
 --
 -- No choice saved for a tab = the old rule keeps working, so nothing changes until Admin picks:
@@ -21,7 +21,7 @@
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS public.tab_access_mode (
-  tab_key TEXT PRIMARY KEY CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders')),
+  tab_key TEXT PRIMARY KEY CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost')),
   mode TEXT NOT NULL CHECK (mode IN ('ALL', 'ADMIN', 'INDIVIDUAL', 'EXCEPT', 'NONE')),
   updated_by TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -34,7 +34,7 @@ REVOKE ALL ON public.tab_access_mode FROM anon, authenticated;
 
 -- people lists for tabs that had none before (Firm Costing, Exam Leave)
 CREATE TABLE IF NOT EXISTS public.tab_access_users (
-  tab_key TEXT NOT NULL CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders')),
+  tab_key TEXT NOT NULL CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost')),
   user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   granted_by TEXT,
   granted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -45,7 +45,7 @@ REVOKE ALL ON public.tab_access_users FROM anon, authenticated;
 
 -- the people who may NOT open a tab while it is set to EXCEPT
 CREATE TABLE IF NOT EXISTS public.tab_access_except (
-  tab_key TEXT NOT NULL CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders')),
+  tab_key TEXT NOT NULL CHECK (tab_key IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost')),
   user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   granted_by TEXT,
   granted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -278,7 +278,7 @@ BEGIN
   END IF;
   RETURN (
     SELECT jsonb_object_agg(k, jsonb_build_object('mode', public._tab_mode(k), 'listed', public._tab_listed(v_user.id, k), 'excluded', public._tab_excluded(v_user.id, k)))
-    FROM unnest(ARRAY['manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders']) AS k
+    FROM unnest(ARRAY['manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost']) AS k
   );
 END;
 $$;
@@ -300,7 +300,7 @@ BEGIN
   IF NOT FOUND OR v_user.role <> 'ADMIN' THEN RETURN NULL; END IF;
   RETURN (
     SELECT jsonb_object_agg(k, jsonb_build_object('mode', public._tab_mode(k), 'userIds', public._tab_list(k), 'exceptIds', COALESCE((SELECT jsonb_agg(e.user_id) FROM public.tab_access_except e WHERE e.tab_key = k), '[]'::jsonb)))
-    FROM unnest(ARRAY['manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders']) AS k
+    FROM unnest(ARRAY['manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost']) AS k
   );
 END;
 $$;
@@ -323,7 +323,7 @@ BEGIN
     AND s.expires_at > NOW() AND u.status = 'ACTIVE';
   IF NOT FOUND THEN RETURN 'NO_ACCESS'; END IF;
   IF v_user.role <> 'ADMIN' THEN RETURN 'FORBIDDEN'; END IF;
-  IF p_tab_key NOT IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders') THEN RETURN 'INVALID_INPUT'; END IF;
+  IF p_tab_key NOT IN ('manpower', 'firm_costing', 'exam_leave', 'invoices', 'proposals', 'tenders', 'monthly_cost') THEN RETURN 'INVALID_INPUT'; END IF;
   IF p_mode IS NOT NULL AND p_mode NOT IN ('ALL', 'ADMIN', 'INDIVIDUAL', 'EXCEPT', 'NONE') THEN RETURN 'INVALID_INPUT'; END IF;
   IF p_user_ids IS NOT NULL AND jsonb_typeof(p_user_ids) <> 'array' THEN RETURN 'INVALID_INPUT'; END IF;
   IF p_except_ids IS NOT NULL AND jsonb_typeof(p_except_ids) <> 'array' THEN RETURN 'INVALID_INPUT'; END IF;

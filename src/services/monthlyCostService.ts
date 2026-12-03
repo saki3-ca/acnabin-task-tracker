@@ -1,5 +1,5 @@
 import { api } from './api';
-import { MonthlyCostLink, MonthlyCostPerson, MonthlyCostRow, MyMonthlyCost } from '../types';
+import { MonthlyCostForm, MonthlyCostPerson, MonthlyCostRequest, MonthlyCostRow, MyMonthlyCost } from '../types';
 
 export const monthlyCostService = {
   /** My own rows for the financial year that starts in July of fyStart. */
@@ -17,26 +17,27 @@ export const monthlyCostService = {
     return api.callBackend<MonthlyCostPerson[]>('monthlyCostAll', { fyStart });
   },
 
-  /** Admin, AD and above: name and designation of a staff ID from the HR records. */
-  async lookupStaff(empId: string): Promise<{ name: string; designation: string; hasAccount: boolean } | null> {
-    return api.callBackend('monthlyCostLinkLookup', { empId });
+  /** Admin: make a shared link for staff who left. Returns the secret token (shown once). */
+  async createForm(fyStart: number, days: number): Promise<string> {
+    return api.callBackend<string>('monthlyCostFormCreate', { fyStart, days });
   },
 
-  /** Admin, AD and above: make a one-person link. Returns the secret token (shown once). */
-  async createLink(input: { empId: string; name: string; designation: string; months: string[]; days: number }): Promise<string> {
-    return api.callBackend<string>('monthlyCostLinkCreate', input);
+  async closeForm(id: string): Promise<void> {
+    await api.callBackend('monthlyCostFormClose', { id });
   },
 
-  async listLinks(): Promise<MonthlyCostLink[]> {
-    return api.callBackend<MonthlyCostLink[]>('monthlyCostLinkList', {});
+  /** Admin: shared links and every entry sent through them. */
+  async requests(): Promise<{ forms: MonthlyCostForm[]; requests: MonthlyCostRequest[] }> {
+    return api.callBackend('monthlyCostRequests', {});
   },
 
-  async revokeLink(id: string): Promise<void> {
-    await api.callBackend('monthlyCostLinkRevoke', { id });
+  /** Admin: approve (saves the months into the data) or reject one entry. */
+  async review(id: string, approve: boolean, empId: string, name: string, note: string): Promise<void> {
+    await api.callBackend('monthlyCostRequestReview', { id, approve, empId, name, note });
   }
 };
 
-/** The full address to send to someone who left: the portal with ?cost_link=... */
+/** The full address to send: the portal with ?cost_link=... */
 export const monthlyCostLinkUrl = (token: string): string => {
   const url = new URL(window.location.href);
   url.search = '';

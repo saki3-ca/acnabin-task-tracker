@@ -11,16 +11,18 @@ import { Modal } from '../ui/Modal';
 import { StaffImport } from './StaffImport';
 import { TabAccessManager } from './TabAccessManager';
 import { TaskLog } from './TaskLog';
+import { LeaverApprovals } from '../monthlyCost/LeaverApprovals';
 import { UserAnalyticsDashboard } from './UserAnalyticsDashboard';
 
-type Section = 'users' | 'analytics' | 'access' | 'managers' | 'import' | 'log';
+type Section = 'users' | 'analytics' | 'access' | 'managers' | 'import' | 'log' | 'monthly-cost';
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'users', label: 'Users & Roles' },
   { key: 'analytics', label: 'User Analytics' },
   { key: 'access', label: 'Tab Access' },
   { key: 'managers', label: 'Manager Access' },
   { key: 'import', label: 'Staff Import' },
-  { key: 'log', label: 'Task Log' }
+  { key: 'log', label: 'Task Log' },
+  { key: 'monthly-cost', label: 'Monthly Cost Approvals' }
 ];
 export const AdminPanel: React.FC = () => {
   const { theme } = useAppTheme();
@@ -254,6 +256,8 @@ export const AdminPanel: React.FC = () => {
       {section === 'import' && <StaffImport />}
 
       {section === 'log' && <TaskLog />}
+
+      {section === 'monthly-cost' && <LeaverApprovals />}
 
       {section === 'analytics' && <UserAnalyticsDashboard />}
 
