@@ -102,6 +102,7 @@
 .mc-public-head { display: flex; align-items: center; gap: 12px; }
 .mc-public-head h1 { margin: 0; font-size: 22px; color: var(--ink); font-family: 'Playfair Display', serif; }
 .mc-public-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.mc-public-head > div { border-left: 1px solid var(--line); padding-left: 14px; }
 .mc-public-help { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 18px; margin: 0; }
 
 /* Admin Panel -> Monthly Cost Approvals, and the public form fields */
@@ -122,3 +123,6 @@
 .mc-decided { display: flex; gap: 16px; flex-wrap: wrap; padding: 10px 16px; font-size: 12.5px; border-top: 1px solid var(--line-soft); }
 .mc-public-fields { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.2fr; gap: 10px; }
 @media (max-width: 760px) { .mc-public-fields { grid-template-columns: 1fr; } }
+
+/* Real ACNABIN logo on the shared link page (same file as the app header) */
+.mc-public-logo { display: block; height: 48px; width: auto; max-width: 220px; object-fit: contain; }

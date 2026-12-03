@@ -84,7 +84,7 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
 
   const header = (title: string) => (
     <div className="auth-card-header">
-      <div className="brand-logo-badge" style={{ width: 56, height: 56, fontSize: 20, margin: '0 auto 12px' }}>{BRAND.initials}</div>
+      <img src="/acnabin-logo.png" alt={BRAND.name} className="mc-public-logo" style={{ margin: '0 auto 12px' }} />
       <h2 className="auth-card-title">{title}</h2>
       <p className="auth-card-subtitle">{BRAND.name}</p>
     </div>
@@ -111,10 +111,10 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
   return (
     <div className="mc-public">
       <div className="mc-public-head">
-        <div className="brand-logo-badge" style={{ width: 44, height: 44, fontSize: 16 }}>{BRAND.initials}</div>
+        <img src="/acnabin-logo.png" alt={BRAND.name} className="mc-public-logo" />
         <div>
           <h1>Monthly Cost</h1>
-          <p>{BRAND.name} · for staff who have left</p>
+          <p>For staff who have left</p>
         </div>
       </div>
 
