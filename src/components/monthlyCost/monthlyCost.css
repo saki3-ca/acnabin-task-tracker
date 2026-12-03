@@ -126,3 +126,6 @@
 
 /* Real ACNABIN logo on the shared link page (same file as the app header) */
 .mc-public-logo { display: block; height: 48px; width: auto; max-width: 220px; object-fit: contain; }
+.mc-del-btn { margin-left: 6px; vertical-align: middle; border: 1px solid transparent; background: none; color: var(--ink-muted); border-radius: 6px; padding: 3px 4px; cursor: pointer; display: inline-flex; }
+.mc-del-btn:hover:not(:disabled) { color: var(--maroon-dark); background: var(--maroon-light); border-color: var(--line); }
+.mc-del-btn:disabled { opacity: 0.4; cursor: default; }

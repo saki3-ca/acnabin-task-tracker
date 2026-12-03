@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, Info, Save, Search, User as UserIcon, Users, Wand2 } from 'lucide-react';
+import { CheckCircle2, Download, Info, Save, Search, Trash2, User as UserIcon, Users, Wand2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canViewManpower, getDesignationBadgeClass } from '../../lib/permissions';
 import { monthlyCostService } from '../../services/monthlyCostService';
@@ -56,7 +56,7 @@ export const MonthlyCostView: React.FC = () => {
 
   return (
     <div className="tab-pane">
-      {view === 'mine' ? <MyMonthlyCost fy={fy} switcher={switcher} onDirty={setDirty} /> : <AllSubmissions fy={fy} switcher={switcher} />}
+      {view === 'mine' ? <MyMonthlyCost fy={fy} switcher={switcher} onDirty={setDirty} /> : <AllSubmissions fy={fy} switcher={switcher} canDelete={isAdmin} />}
     </div>
   );
 };
@@ -359,7 +359,7 @@ const AmountInput: React.FC<{ value: string; onChange: (v: string) => void; inva
 // ---------------------------------------------------------------------------
 // Admin, Assistant Director and above: everyone for a month, and the whole year in Excel
 // ---------------------------------------------------------------------------
-const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy, switcher }) => {
+const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelete?: boolean }> = ({ fy, switcher, canDelete }) => {
   const current = nowMonth();
   const openMonths = useMemo(() => fyMonths(fy).filter(m => isMonthOpen(m, current)), [fy, current]);
   // last month by default: this month's entries are usually still coming in
@@ -371,6 +371,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
   const [designation, setDesignation] = useState('');
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   useEffect(() => { setMonth(openMonths[openMonths.length - 1] || ''); }, [openMonths]);
 
@@ -408,6 +409,21 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
       setError('Could not make the Excel file. Please try again. (' + (e?.message || 'unknown error') + ')');
     } finally {
       setExporting(false);
+    }
+  };
+
+  // Admin only: remove a saved month entered by mistake (the person then shows as Not submitted)
+  const doDelete = async (p: MonthlyCostPerson) => {
+    if (!window.confirm(`Delete ${p.name}'s ${monthName(month)} entry? This cannot be undone.`)) return;
+    setDeleting(p.userId);
+    setError(null);
+    try {
+      await monthlyCostService.remove(p.userId, month);
+      setPeople(ps => ps.map(x => (x.userId === p.userId ? { ...x, rows: x.rows.filter(r => r.month !== month) } : x)));
+    } catch (e: any) {
+      setError(e?.message || 'Could not delete this entry.');
+    } finally {
+      setDeleting(null);
     }
   };
 
@@ -520,7 +536,15 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
                       {e && e.othersNote && <div className="mc-note-under">{e.othersNote}</div>}
                     </td>
                     <td className="mc-money mc-total">{e ? bdt(Number(e.salary) + Number(e.conveyance) + Number(e.others)) : '—'}</td>
-                    <td style={{ textAlign: 'center' }}>{e ? <span className="mc-chip ok">{fmtDate(e.submittedAt)}</span> : <span className="mc-chip missing">Not submitted</span>}</td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {e ? <span className="mc-chip ok">{fmtDate(e.submittedAt)}</span> : <span className="mc-chip missing">Not submitted</span>}
+                      {e && canDelete && (
+                        <button type="button" className="mc-del-btn" title={`Delete ${r.name}'s ${monthName(month)} entry`} aria-label={`Delete ${r.name} ${monthName(month)}`}
+                          disabled={deleting === r.userId} onClick={() => void doDelete(r)}>
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 );
               })}

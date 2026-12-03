@@ -34,6 +34,11 @@ export const monthlyCostService = {
   /** Admin: approve (saves the months into the data) or reject one entry. */
   async review(id: string, approve: boolean, empId: string, name: string, note: string): Promise<void> {
     await api.callBackend('monthlyCostRequestReview', { id, approve, empId, name, note });
+  },
+
+  /** Admin: delete one person's saved month (person = the review list's userId). */
+  async remove(person: string, month: string): Promise<void> {
+    await api.callBackend('monthlyCostDelete', { person, month });
   }
 };
 

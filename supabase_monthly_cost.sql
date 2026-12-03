@@ -495,6 +495,33 @@ $$;
 REVOKE ALL ON FUNCTION public.app_monthly_cost_request_review(TEXT, UUID, BOOLEAN, TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_monthly_cost_request_review(TEXT, UUID, BOOLEAN, TEXT, TEXT, TEXT) TO anon, authenticated;
 
+-- Admin only: delete one person's saved month (a mistake). p_person is the review list's userId:
+-- the account id, or 'link:<ID>' for someone who left and came in through the shared link.
+CREATE OR REPLACE FUNCTION public.app_monthly_cost_delete(p_session TEXT, p_person TEXT, p_month TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_admin public.users;
+  v_n INT;
+BEGIN
+  v_admin := public._monthly_cost_admin(p_session);
+  IF v_admin.id IS NULL THEN RETURN 'NO_ACCESS'; END IF;
+  IF p_person IS NULL OR p_person = '' OR p_month IS NULL OR p_month !~ '^\d{4}-(0[1-9]|1[0-2])$' THEN RETURN 'INVALID_INPUT'; END IF;
+  IF p_person LIKE 'link:%' THEN
+    DELETE FROM public.staff_monthly_cost WHERE user_id IS NULL AND emp_id = substr(p_person, 6) AND month = p_month;
+  ELSE
+    DELETE FROM public.staff_monthly_cost WHERE user_id = p_person AND month = p_month;
+  END IF;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN CASE WHEN v_n > 0 THEN 'OK' ELSE 'NOT_FOUND' END;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.app_monthly_cost_delete(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_monthly_cost_delete(TEXT, TEXT, TEXT) TO anon, authenticated;
+
 -- ----------------------------------------------------------------------------
 -- PUBLIC (no login): the page the shared link opens.
 -- ----------------------------------------------------------------------------

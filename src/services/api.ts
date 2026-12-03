@@ -30,7 +30,7 @@ const NO_FALLBACK_ACTIONS = new Set(['login', 'register', 'changePassword', 'add
   'updateUser', 'saveManagerClients', 'saveManagerStudents', 'updateManpowerRecord', 'saveClientManpowerRemark', 'saveMyInfo',
   'sendTaskEmail', 'saveMyStaff', 'importStaff',
   'proposalList', 'proposalSave', 'proposalDelete', 'proposalImport', 'proposalAccessGet', 'proposalAccessSet', 'manpowerHasAccess', 'manpowerAccessGet', 'manpowerAccessSet', 'invoiceHasAccess', 'invoiceList', 'invoiceSave', 'invoiceImport', 'getManpowerScoped', 'invoiceDelete', 'invoiceAccessGet', 'invoiceAccessSet', 'invoiceSettingsGet', 'invoiceSettingsSet', 'invoiceAttachmentList', 'invoiceAttachmentAdd', 'invoiceAttachmentDelete', 'tenderAgentHasAccess', 'tenderAgentAccessGet', 'tenderAgentAccessSet', 'tenderAgentBridgeToken',
-  'taskHistoryGet', 'tabAccessMine', 'tabAccessGet', 'tabAccessSet', 'appThemeSet', 'firmCostingList', 'firmCostingSaveMonth', 'firmCostingThemeGet', 'firmCostingThemeSet', 'examLeaveEnabledGet', 'examLeaveEnabledSet', 'examLeaveList', 'examLeaveSave', 'examLeaveDelete', 'examLeaveStatus', 'proposalPeople', 'proposalEmailAssigned', 'proposalSettingsGet', 'proposalSettingsSet', 'proposalAttachmentList', 'proposalAttachmentAdd', 'proposalAttachmentDelete', 'monthlyCostMine', 'monthlyCostSave', 'monthlyCostAll', 'monthlyCostFormCreate', 'monthlyCostFormClose', 'monthlyCostRequests', 'monthlyCostRequestReview']);
+  'taskHistoryGet', 'tabAccessMine', 'tabAccessGet', 'tabAccessSet', 'appThemeSet', 'firmCostingList', 'firmCostingSaveMonth', 'firmCostingThemeGet', 'firmCostingThemeSet', 'examLeaveEnabledGet', 'examLeaveEnabledSet', 'examLeaveList', 'examLeaveSave', 'examLeaveDelete', 'examLeaveStatus', 'proposalPeople', 'proposalEmailAssigned', 'proposalSettingsGet', 'proposalSettingsSet', 'proposalAttachmentList', 'proposalAttachmentAdd', 'proposalAttachmentDelete', 'monthlyCostMine', 'monthlyCostSave', 'monthlyCostAll', 'monthlyCostFormCreate', 'monthlyCostFormClose', 'monthlyCostRequests', 'monthlyCostRequestReview', 'monthlyCostDelete']);
 const MIN_PASSWORD_LENGTH = 4;
 
 // URL slug of the deployed send-task-email Edge Function (see supabase/functions/send-task-email).
@@ -2136,6 +2136,17 @@ export const api = {
         if (data === 'NOT_PENDING') throw new Error('This entry was already approved or rejected.');
         if (data === 'NO_ACCESS') throw new Error('Only Admin can approve entries, or your login has expired.');
         if (data !== 'OK') throw new Error('Please check the staff ID (like STD-001234, or leave it empty) and the name.');
+        return { success: true } as T;
+      }
+
+      case 'monthlyCostDelete': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        await this.assertSessionIsCurrentUser(session);
+        const { data, error } = await supabase.rpc('app_monthly_cost_delete', { p_session: session.token, p_person: payload.person, p_month: payload.month });
+        if (error) throw new Error('Could not delete. (' + error.message + ')');
+        if (data === 'NO_ACCESS') throw new Error('Only Admin can delete entries, or your login has expired.');
+        if (data !== 'OK' && data !== 'NOT_FOUND') throw new Error('Could not delete this entry.');
         return { success: true } as T;
       }
 
