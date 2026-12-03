@@ -28,6 +28,7 @@ import { NotificationProvider } from './context/NotificationContext';
 import { CompletedTasksModal } from './components/tasks/CompletedTasksModal';
 import { ManpowerView } from './components/manpower/ManpowerView';
 import { MonthlyCostView } from './components/monthlyCost/MonthlyCostView';
+import { PublicCostForm } from './components/monthlyCost/PublicCostForm';
 import { TenderAgentView } from './components/tenders/TenderAgentView';
 import { InvoiceTracker } from './components/invoices/InvoiceTracker';
 import { ProposalTracker } from './components/proposals/ProposalTracker';
@@ -47,6 +48,7 @@ const MainApp: React.FC = () => {
     () => new URLSearchParams(window.location.search).get('reset_token')
   );
   const [loginNotice, setLoginNotice] = useState('');
+  const [costLinkToken] = useState<string | null>(() => new URLSearchParams(window.location.search).get('cost_link'));
 
   const finishPasswordReset = (message: string) => {
     const url = new URL(window.location.href);
@@ -124,6 +126,11 @@ const MainApp: React.FC = () => {
     () => activeMyTasks.filter(t => isNearDeadline(t.deadline, t.status) || isOverdue(t.deadline, t.status)),
     [activeMyTasks]
   );
+
+  // Monthly Cost links for staff who left land here as ?cost_link=... (no login needed)
+  if (costLinkToken) {
+    return <PublicCostForm token={costLinkToken} />;
+  }
 
   if (authLoading) {
     return (

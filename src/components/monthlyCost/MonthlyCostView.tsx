@@ -1,58 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, Info, Save, Search, User as UserIcon, Users, Wand2 } from 'lucide-react';
+import { CheckCircle2, Download, Info, Link2, Save, Search, User as UserIcon, Users, Wand2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canViewManpower, getDesignationBadgeClass } from '../../lib/permissions';
 import { monthlyCostService } from '../../services/monthlyCostService';
 import { MonthlyCostPerson, MonthlyCostRow } from '../../types';
 import { exportMonthlyCostWorkbook } from './monthlyCostExcel';
+import { amt, bdt, cleanAmount, fmtDate, fyLabel, fyMonths, fyStartOf, monthName, nowMonth, withCommas } from './monthHelpers';
+import { LeaverLinksModal } from './LeaverLinksModal';
 import './monthlyCost.css';
-
-// ---------------------------------------------------------------------------
-// Months and money helpers. The financial year runs July to June (Bangladesh FY).
-// ---------------------------------------------------------------------------
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-const nowMonth = (): string => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
-/** The July that starts the financial year a month belongs to. */
-export const fyStartOf = (ym: string): number => {
-  const [y, m] = ym.split('-').map(Number);
-  return m >= 7 ? y : y - 1;
-};
-/** July of fyStart .. June of fyStart + 1 */
-export const fyMonths = (fyStart: number): string[] =>
-  Array.from({ length: 12 }, (_, i) => {
-    const m = ((6 + i) % 12) + 1;
-    const y = m >= 7 ? fyStart : fyStart + 1;
-    return `${y}-${String(m).padStart(2, '0')}`;
-  });
-export const fyLabel = (fyStart: number) => `FY ${fyStart}-${String(fyStart + 1).slice(2)}`;
-export const monthName = (ym: string, short = false): string => {
-  const [y, m] = ym.split('-').map(Number);
-  const n = MONTH_NAMES[m - 1] || '';
-  return `${short ? n.slice(0, 3) : n} ${y}`;
-};
-/** Same as the Manpower tab: ৳ with Bangladeshi grouping (17,08,500) */
-export const bdt = (n: number) => `৳ ${Math.round(n).toLocaleString('en-IN')}`;
-const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-
-/** Only digits and one decimal point (2 places): letters, commas and "Tk" can never be typed in. */
-const cleanAmount = (s: string): string => {
-  const raw = s.replace(/[^0-9.]/g, '');
-  const [int, ...rest] = raw.split('.');
-  const intPart = int.replace(/^0+(?=\d)/, '').slice(0, 8);
-  return rest.length ? `${intPart}.${rest.join('').slice(0, 2)}` : intPart;
-};
-const withCommas = (s: string): string => {
-  if (!s) return '';
-  const [int, dec] = s.split('.');
-  // Bangladeshi grouping: last three digits, then pairs (1,08,500)
-  const g = int.length > 3 ? `${int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${int.slice(-3)}` : int;
-  return dec === undefined ? g : `${g}.${dec}`;
-};
-const amt = (s: string) => (s === '' ? 0 : Number(s) || 0);
 
 interface Draft {
   salary: string;
@@ -403,6 +358,8 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
   const [designation, setDesignation] = useState('');
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [showLinks, setShowLinks] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => { setMonth(openMonths[Math.max(openMonths.length - 2, 0)] || ''); }, [openMonths]);
 
@@ -415,7 +372,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
       .catch(e => { if (on) setError(e?.message || 'Could not load submissions.'); })
       .finally(() => { if (on) setLoading(false); });
     return () => { on = false; };
-  }, [fy]);
+  }, [fy, reloadKey]);
 
   const rows = useMemo(() => people.map(p => ({ ...p, entry: p.rows.find(r => r.month === month) })), [people, month]);
   const designations = useMemo(() => [...new Set(people.map(p => p.designation))].sort(), [people]);
@@ -487,9 +444,14 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
         </div>
         <div style={{ fontSize: '12px', color: 'var(--ink-soft)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
           <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#16a34a' }} />
-          Showing {shown.length} of {rows.length} active members
+          Showing {shown.length} of {rows.length} people
         </div>
+        <button type="button" className="btn btn-secondary btn-sm mc-inline-btn" onClick={() => setShowLinks(true)} title="For staff who left and have no account">
+          <Link2 size={13} /> Links for staff who left
+        </button>
       </div>
+
+      {showLinks && <LeaverLinksModal fy={fy} onClose={() => setShowLinks(false)} onChanged={() => setReloadKey(k => k + 1)} />}
 
       {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
 
@@ -530,7 +492,10 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
                   <tr key={r.userId} className={e ? '' : 'mc-row-missing'}>
                     <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--ink-muted)' }}>{idx + 1}</td>
                     <td className="mc-id-cell">{r.empId}</td>
-                    <td style={{ fontWeight: 600, color: 'var(--ink)' }}>{r.name}</td>
+                    <td style={{ fontWeight: 600, color: 'var(--ink)' }}>
+                      {r.name}
+                      {r.viaLink && <span className="mc-left-tag" title="Left ACNABIN: filled through a link, has no account">Left · link</span>}
+                    </td>
                     <td style={{ textAlign: 'center' }}><DesignationBadge designation={r.designation} empId={r.empId} /></td>
                     <td className="mc-money">{e ? bdt(Number(e.salary)) : '—'}</td>
                     <td className="mc-money">{e ? bdt(Number(e.conveyance)) : '—'}</td>

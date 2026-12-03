@@ -30,7 +30,7 @@ const NO_FALLBACK_ACTIONS = new Set(['login', 'register', 'changePassword', 'add
   'updateUser', 'saveManagerClients', 'saveManagerStudents', 'updateManpowerRecord', 'saveClientManpowerRemark', 'saveMyInfo',
   'sendTaskEmail', 'saveMyStaff', 'importStaff',
   'proposalList', 'proposalSave', 'proposalDelete', 'proposalImport', 'proposalAccessGet', 'proposalAccessSet', 'manpowerHasAccess', 'manpowerAccessGet', 'manpowerAccessSet', 'invoiceHasAccess', 'invoiceList', 'invoiceSave', 'invoiceImport', 'getManpowerScoped', 'invoiceDelete', 'invoiceAccessGet', 'invoiceAccessSet', 'invoiceSettingsGet', 'invoiceSettingsSet', 'invoiceAttachmentList', 'invoiceAttachmentAdd', 'invoiceAttachmentDelete', 'tenderAgentHasAccess', 'tenderAgentAccessGet', 'tenderAgentAccessSet', 'tenderAgentBridgeToken',
-  'taskHistoryGet', 'tabAccessMine', 'tabAccessGet', 'tabAccessSet', 'appThemeSet', 'firmCostingList', 'firmCostingSaveMonth', 'firmCostingThemeGet', 'firmCostingThemeSet', 'examLeaveEnabledGet', 'examLeaveEnabledSet', 'examLeaveList', 'examLeaveSave', 'examLeaveDelete', 'examLeaveStatus', 'proposalPeople', 'proposalEmailAssigned', 'proposalSettingsGet', 'proposalSettingsSet', 'proposalAttachmentList', 'proposalAttachmentAdd', 'proposalAttachmentDelete', 'monthlyCostMine', 'monthlyCostSave', 'monthlyCostAll']);
+  'taskHistoryGet', 'tabAccessMine', 'tabAccessGet', 'tabAccessSet', 'appThemeSet', 'firmCostingList', 'firmCostingSaveMonth', 'firmCostingThemeGet', 'firmCostingThemeSet', 'examLeaveEnabledGet', 'examLeaveEnabledSet', 'examLeaveList', 'examLeaveSave', 'examLeaveDelete', 'examLeaveStatus', 'proposalPeople', 'proposalEmailAssigned', 'proposalSettingsGet', 'proposalSettingsSet', 'proposalAttachmentList', 'proposalAttachmentAdd', 'proposalAttachmentDelete', 'monthlyCostMine', 'monthlyCostSave', 'monthlyCostAll', 'monthlyCostLinkLookup', 'monthlyCostLinkCreate', 'monthlyCostLinkList', 'monthlyCostLinkRevoke']);
 const MIN_PASSWORD_LENGTH = 4;
 
 // URL slug of the deployed send-task-email Edge Function (see supabase/functions/send-task-email).
@@ -2092,6 +2092,49 @@ export const api = {
         if (error) throw new Error(isMissingFunction(error) ? 'The Monthly Cost database update has not been run yet (supabase_monthly_cost.sql). Please tell Admin.' : 'Could not load submissions. (' + error.message + ')');
         if (data === null) throw new Error('Only Admin and Assistant Director and above can see everyone\'s monthly cost.');
         return data as T;
+      }
+
+      case 'monthlyCostLinkLookup': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        const { data, error } = await supabase.rpc('app_monthly_cost_link_lookup', { p_session: session.token, p_emp_id: payload.empId });
+        if (error) throw new Error('Could not look up the staff ID. (' + error.message + ')');
+        return (data ?? null) as T;
+      }
+
+      case 'monthlyCostLinkCreate': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        await this.assertSessionIsCurrentUser(session);
+        const { data, error } = await supabase.rpc('app_monthly_cost_link_create', {
+          p_session: session.token, p_emp_id: payload.empId, p_name: payload.name, p_designation: payload.designation,
+          p_months: payload.months, p_days: payload.days
+        });
+        if (error) throw new Error(isMissingFunction(error) ? 'The Monthly Cost database update has not been run yet (supabase_monthly_cost.sql). Please tell Admin.' : 'Could not make the link. (' + error.message + ')');
+        const res = (data || {}) as { token?: string; error?: string };
+        if (res.error === 'HAS_ACCOUNT') throw new Error('This person has an active account. They can fill the Monthly Cost tab themselves.');
+        if (res.error === 'NO_ACCESS') throw new Error('Only Admin and Assistant Director and above can make links, or your login has expired.');
+        if (res.error || !res.token) throw new Error('Please check the staff ID (like STD-001234), the name, the months and the days (1 to 30).');
+        return res.token as T;
+      }
+
+      case 'monthlyCostLinkList': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        const { data, error } = await supabase.rpc('app_monthly_cost_link_list', { p_session: session.token });
+        if (error) throw new Error('Could not load the links. (' + error.message + ')');
+        if (data === null) throw new Error('Only Admin and Assistant Director and above can see the links.');
+        return data as T;
+      }
+
+      case 'monthlyCostLinkRevoke': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        await this.assertSessionIsCurrentUser(session);
+        const { data, error } = await supabase.rpc('app_monthly_cost_link_revoke', { p_session: session.token, p_id: payload.id });
+        if (error) throw new Error('Could not cancel the link. (' + error.message + ')');
+        if (data !== 'OK') throw new Error('You are not allowed to cancel links, or your login has expired.');
+        return { success: true } as T;
       }
 
       case 'examLeaveList': {

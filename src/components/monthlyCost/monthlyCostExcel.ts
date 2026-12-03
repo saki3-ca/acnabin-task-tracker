@@ -25,7 +25,7 @@ export async function exportMonthlyCostWorkbook(people: MonthlyCostPerson[], fyS
 
   const money = '#,##0;[Red]-#,##0;"-"';
   people.forEach(p => {
-    const vals: (string | number | null)[] = [p.empId, p.name, p.designation];
+    const vals: (string | number | null)[] = [p.empId, p.name, p.viaLink ? `${p.designation} (left, via link)` : p.designation];
     months.forEach(m => {
       const r = p.rows.find(x => x.month === m);
       if (!r) { vals.push(null, null, null, null); return; }

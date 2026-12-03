@@ -469,6 +469,8 @@ export interface MonthlyCostRow {
   othersNote: string;
   submittedAt?: string;
   updatedAt?: string;
+  /** PORTAL = typed in the tab, LINK = sent through a link by someone who left */
+  source?: 'PORTAL' | 'LINK';
 }
 
 /** The logged-in person's own Monthly Cost for one financial year, plus their Manpower figures as a starting point. */
@@ -483,5 +485,22 @@ export interface MonthlyCostPerson {
   empId: string;
   name: string;
   designation: string;
+  /** true = someone who left and was sent a link (no account) */
+  viaLink?: boolean;
   rows: MonthlyCostRow[];
+}
+
+/** A one-person Monthly Cost link for staff who left (the secret itself is never listed). */
+export interface MonthlyCostLink {
+  id: string;
+  empId: string;
+  name: string;
+  designation: string;
+  months: string[];
+  createdAt: string;
+  expiresAt: string;
+  submittedAt: string | null;
+  revokedAt: string | null;
+  createdBy: string | null;
+  state: 'OPEN' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
 }
