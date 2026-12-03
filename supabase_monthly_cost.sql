@@ -14,7 +14,7 @@
 --   * Someone holding a link: read and fill ONLY the months on that link, once,
 --     before it expires. The link's secret is never stored, only its SHA-256 hash.
 -- Amounts must be numbers between 0 and 10,000,000. Others needs a short note.
--- Months after the current month (Dhaka time) cannot be saved.
+-- A month can be saved only after it has ended (Dhaka time): December opens on 1 January.
 -- The tables are closed to the website's anon key; the functions below are the only way in.
 -- ============================================================================
 
@@ -83,8 +83,9 @@ CREATE OR REPLACE FUNCTION public._monthly_cost_is_reviewer(p_user public.users)
 RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE
 AS $$
-  SELECT p_user.id IS NOT NULL AND (p_user.role = 'ADMIN'
-    OR p_user.designation IN ('Assistant Director', 'Deputy Director', 'Director', 'Partner'))
+  -- strictly true / false: a NULL role or designation must never count as access
+  SELECT COALESCE(p_user.id IS NOT NULL AND (COALESCE(p_user.role, '') = 'ADMIN'
+    OR COALESCE(p_user.designation, '') IN ('Assistant Director', 'Deputy Director', 'Director', 'Partner')), false)
 $$;
 REVOKE ALL ON FUNCTION public._monthly_cost_is_reviewer(public.users) FROM PUBLIC, anon, authenticated;
 
@@ -129,7 +130,7 @@ BEGIN
   FOR r IN SELECT * FROM jsonb_array_elements(p_rows) LOOP
     IF jsonb_typeof(r) <> 'object' THEN RETURN 'INVALID_INPUT'; END IF;
     v_month := r->>'month';
-    IF v_month IS NULL OR v_month !~ '^\d{4}-(0[1-9]|1[0-2])$' OR v_month > v_now_month THEN RETURN 'INVALID_INPUT'; END IF;
+    IF v_month IS NULL OR v_month !~ '^\d{4}-(0[1-9]|1[0-2])$' OR v_month >= v_now_month THEN RETURN 'INVALID_INPUT'; END IF;
     IF p_allowed IS NOT NULL AND NOT (v_month = ANY (p_allowed)) THEN RETURN 'INVALID_INPUT'; END IF;
     IF v_clean @> jsonb_build_array(jsonb_build_object('month', v_month)) THEN RETURN 'INVALID_INPUT'; END IF;  -- same month twice
     BEGIN
@@ -244,7 +245,7 @@ DECLARE
   v_to   TEXT;
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF NOT public._monthly_cost_is_reviewer(v_user) OR p_fy_start IS NULL OR p_fy_start NOT BETWEEN 2000 AND 2100 THEN RETURN NULL; END IF;
+  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE OR p_fy_start IS NULL OR p_fy_start NOT BETWEEN 2000 AND 2100 THEN RETURN NULL; END IF;
   v_from := format('%s-07', p_fy_start);
   v_to   := format('%s-06', p_fy_start + 1);
   RETURN COALESCE((
@@ -252,26 +253,39 @@ BEGIN
     FROM (
       SELECT jsonb_build_object(
         'userId', u.id, 'empId', u.emp_id, 'name', u.name, 'designation', u.designation, 'viaLink', false,
+        'active', u.status = 'ACTIVE',
         'rows', COALESCE((
           SELECT jsonb_agg(public._monthly_cost_row_json(c) ORDER BY c.month)
           FROM public.staff_monthly_cost c
           WHERE c.user_id = u.id AND c.month BETWEEN v_from AND v_to
         ), '[]'::jsonb)) AS obj
       FROM public.users u
-      WHERE u.status = 'ACTIVE' AND COALESCE(u.role, 'USER') <> 'ADMIN'
+      WHERE COALESCE(u.role, 'USER') <> 'ADMIN'
+        -- active staff, and anyone who has since left but saved months this year
+        AND (u.status = 'ACTIVE' OR EXISTS (
+          SELECT 1 FROM public.staff_monthly_cost c WHERE c.user_id = u.id AND c.month BETWEEN v_from AND v_to))
       UNION ALL
       SELECT jsonb_build_object(
         'userId', 'link:' || l.emp_id, 'empId', l.emp_id, 'name', l.name, 'designation', l.designation, 'viaLink', true,
+        'active', false, 'months', to_jsonb(l.months),   -- they are only expected for these months
         'rows', COALESCE((
           SELECT jsonb_agg(public._monthly_cost_row_json(c) ORDER BY c.month)
           FROM public.staff_monthly_cost c
           WHERE c.user_id IS NULL AND c.emp_id = l.emp_id AND c.month BETWEEN v_from AND v_to
         ), '[]'::jsonb))
       FROM (
-        -- latest link per person whose months fall in this year
-        SELECT DISTINCT ON (k.emp_id) k.*
+        -- one entry per person sent a link for this year: name from their latest link,
+        -- months = every month on their links that were not cancelled
+        SELECT DISTINCT ON (k.emp_id) k.emp_id, k.name, k.designation,
+          ARRAY(
+            SELECT DISTINCT m FROM public.monthly_cost_links k2, unnest(k2.months) m
+            WHERE k2.emp_id = k.emp_id AND k2.revoked_at IS NULL AND m BETWEEN v_from AND v_to
+            ORDER BY m
+          ) AS months
         FROM public.monthly_cost_links k
         WHERE EXISTS (SELECT 1 FROM unnest(k.months) m WHERE m BETWEEN v_from AND v_to)
+          -- someone who rejoined is listed once, under their account
+          AND NOT EXISTS (SELECT 1 FROM public.users u WHERE upper(u.emp_id) = k.emp_id AND u.status = 'ACTIVE')
         ORDER BY k.emp_id, k.created_at DESC
       ) l
     ) p
@@ -297,7 +311,7 @@ DECLARE
   v_emp TEXT := upper(btrim(COALESCE(p_emp_id, '')));
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF NOT public._monthly_cost_is_reviewer(v_user) OR v_emp = '' THEN RETURN NULL; END IF;
+  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE OR v_emp = '' THEN RETURN NULL; END IF;
   RETURN (
     SELECT jsonb_build_object('name', COALESCE(s.name, ''), 'designation', COALESCE(s.designation, ''),
       'hasAccount', EXISTS (SELECT 1 FROM public.users u WHERE upper(u.emp_id) = v_emp AND u.status = 'ACTIVE'))
@@ -328,14 +342,14 @@ DECLARE
   m TEXT;
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF NOT public._monthly_cost_is_reviewer(v_user) THEN RETURN jsonb_build_object('error', 'NO_ACCESS'); END IF;
+  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE THEN RETURN jsonb_build_object('error', 'NO_ACCESS'); END IF;
   IF v_emp !~ '^[A-Z]{2,5}-?\d{1,8}$' OR v_name = '' OR length(v_name) > 120 THEN
     RETURN jsonb_build_object('error', 'INVALID_INPUT');
   END IF;
   IF p_days IS NULL OR p_days NOT BETWEEN 1 AND 30 THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
   IF p_months IS NULL OR cardinality(p_months) NOT BETWEEN 1 AND 12 THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
   FOREACH m IN ARRAY p_months LOOP
-    IF m IS NULL OR m !~ '^\d{4}-(0[1-9]|1[0-2])$' OR m > v_now_month THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
+    IF m IS NULL OR m !~ '^\d{4}-(0[1-9]|1[0-2])$' OR m >= v_now_month THEN RETURN jsonb_build_object('error', 'INVALID_INPUT'); END IF;
   END LOOP;
   -- people who can log in fill the tab themselves
   IF EXISTS (SELECT 1 FROM public.users u WHERE upper(u.emp_id) = v_emp AND u.status = 'ACTIVE') THEN
@@ -366,7 +380,7 @@ DECLARE
   v_user public.users;
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF NOT public._monthly_cost_is_reviewer(v_user) THEN RETURN NULL; END IF;
+  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE THEN RETURN NULL; END IF;
   RETURN COALESCE((
     SELECT jsonb_agg(jsonb_build_object(
       'id', l.id, 'empId', l.emp_id, 'name', l.name, 'designation', l.designation, 'months', to_jsonb(l.months),
@@ -394,7 +408,7 @@ DECLARE
   v_user public.users;
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
-  IF NOT public._monthly_cost_is_reviewer(v_user) THEN RETURN 'NO_ACCESS'; END IF;
+  IF public._monthly_cost_is_reviewer(v_user) IS NOT TRUE THEN RETURN 'NO_ACCESS'; END IF;
   UPDATE public.monthly_cost_links SET revoked_at = now()
   WHERE id = p_id AND revoked_at IS NULL AND submitted_at IS NULL;
   RETURN 'OK';

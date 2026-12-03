@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Link2, X } from 'lucide-react';
 import { monthlyCostLinkUrl, monthlyCostService } from '../../services/monthlyCostService';
 import { MonthlyCostLink } from '../../types';
-import { fyMonths, monthName, nowMonth } from './monthHelpers';
+import { fyMonths, isMonthOpen, monthName, nowMonth } from './monthHelpers';
 
 const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
@@ -19,7 +19,7 @@ const STATE_LABEL: Record<MonthlyCostLink['state'], { text: string; cls: string 
  */
 export const LeaverLinksModal: React.FC<{ fy: number; onClose: () => void; onChanged: () => void }> = ({ fy, onClose, onChanged }) => {
   const current = nowMonth();
-  const openMonths = useMemo(() => fyMonths(fy).filter(m => m <= current), [fy, current]);
+  const openMonths = useMemo(() => fyMonths(fy).filter(m => isMonthOpen(m, current)), [fy, current]);
   const [empId, setEmpId] = useState('');
   const [name, setName] = useState('');
   const [designation, setDesignation] = useState('');

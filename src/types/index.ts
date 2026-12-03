@@ -487,6 +487,10 @@ export interface MonthlyCostPerson {
   designation: string;
   /** true = someone who left and was sent a link (no account) */
   viaLink?: boolean;
+  /** false = no longer active (left) */
+  active?: boolean;
+  /** viaLink only: the months they were asked for */
+  months?: string[];
   rows: MonthlyCostRow[];
 }
 

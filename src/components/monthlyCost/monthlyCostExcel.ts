@@ -2,6 +2,7 @@
 // (Name, Staff ID, then Salary / Conveyance / Others / Total for each month), plus a sheet of the Others notes.
 // exceljs is loaded only when someone downloads.
 import { MonthlyCostPerson } from '../../types';
+import { expectsMonth } from './monthHelpers';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const label = (ym: string) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
@@ -25,7 +26,7 @@ export async function exportMonthlyCostWorkbook(people: MonthlyCostPerson[], fyS
 
   const money = '#,##0;[Red]-#,##0;"-"';
   people.forEach(p => {
-    const vals: (string | number | null)[] = [p.empId, p.name, p.viaLink ? `${p.designation} (left, via link)` : p.designation];
+    const vals: (string | number | null)[] = [p.empId, p.name, p.viaLink ? `${p.designation} (left, via link)` : p.active === false ? `${p.designation} (left)` : p.designation];
     months.forEach(m => {
       const r = p.rows.find(x => x.month === m);
       if (!r) { vals.push(null, null, null, null); return; }
@@ -36,7 +37,13 @@ export async function exportMonthlyCostWorkbook(people: MonthlyCostPerson[], fyS
     const n = row.number;
     months.forEach((m, k) => {
       const c = 4 + k * 4;
-      if (p.rows.some(x => x.month === m)) {
+      if (!expectsMonth(p, m)) {
+        // someone sent a link is only asked for some months: the others are not theirs to fill
+        row.getCell(c).value = '—';
+        ws.mergeCells(n, c, n, c + 3);
+        row.getCell(c).font = { color: { argb: 'FF877E75' } };
+        row.getCell(c).alignment = { horizontal: 'center' };
+      } else if (p.rows.some(x => x.month === m)) {
         row.getCell(c + 3).value = { formula: `SUM(${ws.getColumn(c).letter}${n}:${ws.getColumn(c + 2).letter}${n})` };
       } else {
         row.getCell(c).value = 'Not submitted';

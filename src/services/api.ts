@@ -2080,7 +2080,7 @@ export const api = {
         await this.assertSessionIsCurrentUser(session);
         const { data, error } = await supabase.rpc('app_monthly_cost_save', { p_session: session.token, p_rows: payload.rows });
         if (error) throw new Error(isMissingFunction(error) ? 'The Monthly Cost database update has not been run yet (supabase_monthly_cost.sql). Please tell Admin.' : 'Could not save. (' + error.message + ')');
-        if (data === 'INVALID_INPUT') throw new Error('Please check the amounts: numbers only, no future months, and a note for Others.');
+        if (data === 'INVALID_INPUT') throw new Error('Please check the amounts: numbers only, only months that have ended, and a note for Others.');
         if (data === 'NO_ACCESS') throw new Error('Your login has expired. Please log out and log in again.');
         return { success: true } as T;
       }

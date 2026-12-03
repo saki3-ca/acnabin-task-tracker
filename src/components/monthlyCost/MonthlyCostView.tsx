@@ -5,7 +5,7 @@ import { canViewManpower, getDesignationBadgeClass } from '../../lib/permissions
 import { monthlyCostService } from '../../services/monthlyCostService';
 import { MonthlyCostPerson, MonthlyCostRow } from '../../types';
 import { exportMonthlyCostWorkbook } from './monthlyCostExcel';
-import { amt, bdt, cleanAmount, fmtDate, fyLabel, fyMonths, fyStartOf, monthName, nowMonth, withCommas } from './monthHelpers';
+import { addMonths, amt, bdt, cleanAmount, expectsMonth, isMonthOpen, fmtDate, fyLabel, fyMonths, fyStartOf, monthName, nowMonth, withCommas } from './monthHelpers';
 import { LeaverLinksModal } from './LeaverLinksModal';
 import './monthlyCost.css';
 
@@ -35,24 +35,29 @@ export const MonthlyCostView: React.FC = () => {
   const isAdmin = currentUser?.role === 'ADMIN';
   // Admin has no salary of their own, so they land on the review
   const [view, setView] = useState<View>(isAdmin ? 'all' : 'mine');
-  const thisFy = fyStartOf(nowMonth());
+  // the year of the month that just ended (in July, last year is the one being filled)
+  const thisFy = fyStartOf(addMonths(nowMonth(), -1));
   const [fy, setFy] = useState(thisFy);
+  // unsaved months in My Cost: ask before throwing them away
+  const dirtyRef = React.useRef(false);
+  const okToLeave = () => !dirtyRef.current || window.confirm('You have months that are not saved. Leave without saving?');
+  const setDirty = React.useCallback((d: boolean) => { dirtyRef.current = d; }, []);
 
   if (!currentUser) return null;
 
   const switcher = (
     <ViewSwitcherPill
       view={view}
-      onView={canReview && !isAdmin ? setView : undefined}
+      onView={canReview && !isAdmin ? v => { if (v !== view && okToLeave()) { dirtyRef.current = false; setView(v); } } : undefined}
       fy={fy}
-      onFy={setFy}
+      onFy={y => { if (y !== fy && okToLeave()) { dirtyRef.current = false; setFy(y); } }}
       fyChoices={[thisFy, thisFy - 1]}
     />
   );
 
   return (
     <div className="tab-pane">
-      {view === 'mine' ? <MyMonthlyCost fy={fy} switcher={switcher} /> : <AllSubmissions fy={fy} switcher={switcher} />}
+      {view === 'mine' ? <MyMonthlyCost fy={fy} switcher={switcher} onDirty={setDirty} /> : <AllSubmissions fy={fy} switcher={switcher} />}
     </div>
   );
 };
@@ -98,7 +103,7 @@ const DesignationBadge: React.FC<{ designation: string; empId: string }> = ({ de
 // ---------------------------------------------------------------------------
 // My own months
 // ---------------------------------------------------------------------------
-const MyMonthlyCost: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy, switcher }) => {
+const MyMonthlyCost: React.FC<{ fy: number; switcher: React.ReactNode; onDirty: (dirty: boolean) => void }> = ({ fy, switcher, onDirty }) => {
   const { currentUser } = useAuth();
   const months = useMemo(() => fyMonths(fy), [fy]);
   const current = nowMonth();
@@ -110,27 +115,36 @@ const MyMonthlyCost: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
+  // the year being shown: a late answer for a year the person has already left is ignored
+  const fyRef = React.useRef(fy);
+  // runs before the load effect below, so a late answer can be told apart
+  useEffect(() => { fyRef.current = fy; }, [fy]);
   const load = useCallback(async () => {
     setLoading(true);
     setMsg(null);
     try {
       const data = await monthlyCostService.mine(fy);
+      if (fyRef.current !== fy) return;
       const map: Record<string, MonthlyCostRow> = {};
       data.rows.forEach(r => { map[r.month] = r; });
       setSaved(map);
       setDefaults(data.defaults);
       setDrafts(Object.fromEntries(fyMonths(fy).map(m => [m, toDraft(map[m])])));
     } catch (e: any) {
-      setMsg({ ok: false, text: e?.message || 'Could not load your monthly cost.' });
+      if (fyRef.current === fy) setMsg({ ok: false, text: e?.message || 'Could not load your monthly cost.' });
     } finally {
-      setLoading(false);
+      if (fyRef.current === fy) setLoading(false);
     }
   }, [fy]);
   useEffect(() => { void load(); }, [load]);
 
-  const open = (m: string) => m <= current;
+  // a month opens once it has ended (December can be filled from 1 January)
+  const open = (m: string) => isMonthOpen(m, current);
   const draftOf = (m: string) => drafts[m] || emptyDraft;
-  const changed = months.filter(m => open(m) && !isBlank(draftOf(m)) && !sameDraft(draftOf(m), toDraft(saved[m])));
+  // a saved month that was emptied counts as changed too (it must get 0s, not silently keep the old amounts)
+  const isDirty = (m: string) => open(m) && (saved[m] ? !sameDraft(draftOf(m), toDraft(saved[m])) : !isBlank(draftOf(m)));
+  const changed = months.filter(isDirty);
+  useEffect(() => { onDirty(changed.length > 0); }, [changed.length, onDirty]);
   const noteMissing = (d: Draft) => amt(d.others) > 0 && d.othersNote.trim() === '';
   const missingSalary = (d: Draft) => d.salary === '';
   const problems = changed.filter(m => noteMissing(draftOf(m)) || missingSalary(draftOf(m)));
@@ -264,7 +278,7 @@ const MyMonthlyCost: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy
                 const d = draftOf(m);
                 const isOpen = open(m);
                 const s = saved[m];
-                const dirty = isOpen && !isBlank(d) && !sameDraft(d, toDraft(s));
+                const dirty = isDirty(m);
                 const total = amt(d.salary) + amt(d.conveyance) + amt(d.others);
                 const sl = <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--ink-muted)' }}>{idx + 1}</td>;
                 if (!isOpen) {
@@ -272,7 +286,7 @@ const MyMonthlyCost: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy
                     <tr key={m} className="mc-future">
                       {sl}
                       <td>{monthName(m)}</td>
-                      <td colSpan={5} className="mc-muted">Opens on 1 {monthName(m)}</td>
+                      <td colSpan={5} className="mc-muted">Opens on 1 {monthName(addMonths(m, 1))}, after the month ends</td>
                       <td style={{ textAlign: 'center' }}><span className="mc-chip upcoming">Upcoming</span></td>
                     </tr>
                   );
@@ -280,7 +294,7 @@ const MyMonthlyCost: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy
                 return (
                   <tr key={m} className={dirty ? 'mc-dirty' : ''}>
                     {sl}
-                    <td style={{ fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap' }}>{monthName(m)}{m === current && <span className="mc-now">this month</span>}</td>
+                    <td style={{ fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap' }}>{monthName(m)}{m === addMonths(current, -1) && <span className="mc-now">last month</span>}</td>
                     <td style={{ textAlign: 'right' }}><AmountInput value={d.salary} onChange={v => set(m, { salary: v })} invalid={dirty && missingSalary(d)} label={`Salary ${monthName(m)}`} /></td>
                     <td style={{ textAlign: 'right' }}><AmountInput value={d.conveyance} onChange={v => set(m, { conveyance: v })} label={`Conveyance ${monthName(m)}`} /></td>
                     <td style={{ textAlign: 'right' }}><AmountInput value={d.others} onChange={v => set(m, { others: v })} label={`Others ${monthName(m)}`} /></td>
@@ -348,9 +362,9 @@ const AmountInput: React.FC<{ value: string; onChange: (v: string) => void; inva
 // ---------------------------------------------------------------------------
 const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ fy, switcher }) => {
   const current = nowMonth();
-  const openMonths = useMemo(() => fyMonths(fy).filter(m => m <= current), [fy, current]);
+  const openMonths = useMemo(() => fyMonths(fy).filter(m => isMonthOpen(m, current)), [fy, current]);
   // last month by default: this month's entries are usually still coming in
-  const [month, setMonth] = useState(openMonths[Math.max(openMonths.length - 2, 0)] || '');
+  const [month, setMonth] = useState(openMonths[openMonths.length - 1] || '');
   const [people, setPeople] = useState<MonthlyCostPerson[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -361,7 +375,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
   const [showLinks, setShowLinks] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => { setMonth(openMonths[Math.max(openMonths.length - 2, 0)] || ''); }, [openMonths]);
+  useEffect(() => { setMonth(openMonths[openMonths.length - 1] || ''); }, [openMonths]);
 
   useEffect(() => {
     let on = true;
@@ -374,7 +388,8 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
     return () => { on = false; };
   }, [fy, reloadKey]);
 
-  const rows = useMemo(() => people.map(p => ({ ...p, entry: p.rows.find(r => r.month === month) })), [people, month]);
+  // people sent a link are only listed for the months they were asked for
+  const rows = useMemo(() => people.filter(p => expectsMonth(p, month)).map(p => ({ ...p, entry: p.rows.find(r => r.month === month) })), [people, month]);
   const designations = useMemo(() => [...new Set(people.map(p => p.designation))].sort(), [people]);
   const done = rows.filter(r => r.entry);
   const sum = done.reduce((t, r) => ({
@@ -389,7 +404,14 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
 
   const doExport = async () => {
     setExporting(true);
-    try { await exportMonthlyCostWorkbook(people, fy, openMonths); } finally { setExporting(false); }
+    setError(null);
+    try {
+      await exportMonthlyCostWorkbook(people, fy, openMonths);
+    } catch (e: any) {
+      setError('Could not make the Excel file. Please try again. (' + (e?.message || 'unknown error') + ')');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const ctl = { height: '36px', fontSize: '12.5px', width: '100%' } as const;
@@ -494,7 +516,9 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode }> = ({ f
                     <td className="mc-id-cell">{r.empId}</td>
                     <td style={{ fontWeight: 600, color: 'var(--ink)' }}>
                       {r.name}
-                      {r.viaLink && <span className="mc-left-tag" title="Left ACNABIN: filled through a link, has no account">Left · link</span>}
+                      {r.viaLink
+                        ? <span className="mc-left-tag" title="Left ACNABIN: filled through a link, has no account">Left · link</span>
+                        : r.active === false && <span className="mc-left-tag" title="Account no longer active">Left</span>}
                     </td>
                     <td style={{ textAlign: 'center' }}><DesignationBadge designation={r.designation} empId={r.empId} /></td>
                     <td className="mc-money">{e ? bdt(Number(e.salary)) : '—'}</td>
