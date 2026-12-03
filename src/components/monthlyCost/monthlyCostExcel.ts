@@ -49,6 +49,21 @@ export async function exportMonthlyCostWorkbook(people: MonthlyCostPerson[], fyS
     row.getCell(4 + months.length * 4).value = totals.length ? { formula: `SUM(${totals.join(',')})` } : 0;
   });
 
+  // Total row: live SUM formulas down each money column
+  if (people.length) {
+    const last = ws.rowCount;
+    const tr = ws.addRow(['', 'Total', '']);
+    for (let c = 4; c <= 4 + months.length * 4; c++) {
+      const L = ws.getColumn(c).letter;
+      tr.getCell(c).value = { formula: `SUM(${L}3:${L}${last})` };
+    }
+    tr.eachCell({ includeEmpty: true }, cell => {
+      cell.font = { bold: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F5F5' } };
+      cell.border = { top: { style: 'medium', color: { argb: 'FF156E6E' } } };
+    });
+  }
+
   ws.getColumn(1).width = 13; ws.getColumn(2).width = 28; ws.getColumn(3).width = 22;
   for (let c = 4; c <= 4 + months.length * 4; c++) { ws.getColumn(c).width = 13; ws.getColumn(c).numFmt = money; }
   [1, 2].forEach(r => {
