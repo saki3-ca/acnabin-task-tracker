@@ -30,7 +30,7 @@ const NO_FALLBACK_ACTIONS = new Set(['login', 'register', 'changePassword', 'add
   'updateUser', 'saveManagerClients', 'saveManagerStudents', 'updateManpowerRecord', 'saveClientManpowerRemark', 'saveMyInfo',
   'sendTaskEmail', 'saveMyStaff', 'importStaff',
   'proposalList', 'proposalSave', 'proposalDelete', 'proposalImport', 'proposalAccessGet', 'proposalAccessSet', 'manpowerHasAccess', 'manpowerAccessGet', 'manpowerAccessSet', 'invoiceHasAccess', 'invoiceList', 'invoiceSave', 'invoiceImport', 'getManpowerScoped', 'invoiceDelete', 'invoiceAccessGet', 'invoiceAccessSet', 'invoiceSettingsGet', 'invoiceSettingsSet', 'invoiceAttachmentList', 'invoiceAttachmentAdd', 'invoiceAttachmentDelete', 'tenderAgentHasAccess', 'tenderAgentAccessGet', 'tenderAgentAccessSet', 'tenderAgentBridgeToken',
-  'taskHistoryGet', 'tabAccessMine', 'tabAccessGet', 'tabAccessSet', 'appThemeSet', 'firmCostingList', 'firmCostingSaveMonth', 'firmCostingThemeGet', 'firmCostingThemeSet', 'examLeaveEnabledGet', 'examLeaveEnabledSet', 'examLeaveList', 'examLeaveSave', 'examLeaveDelete', 'examLeaveStatus', 'proposalPeople', 'proposalEmailAssigned', 'proposalSettingsGet', 'proposalSettingsSet', 'proposalAttachmentList', 'proposalAttachmentAdd', 'proposalAttachmentDelete']);
+  'taskHistoryGet', 'tabAccessMine', 'tabAccessGet', 'tabAccessSet', 'appThemeSet', 'firmCostingList', 'firmCostingSaveMonth', 'firmCostingThemeGet', 'firmCostingThemeSet', 'examLeaveEnabledGet', 'examLeaveEnabledSet', 'examLeaveList', 'examLeaveSave', 'examLeaveDelete', 'examLeaveStatus', 'proposalPeople', 'proposalEmailAssigned', 'proposalSettingsGet', 'proposalSettingsSet', 'proposalAttachmentList', 'proposalAttachmentAdd', 'proposalAttachmentDelete', 'monthlyCostMine', 'monthlyCostSave', 'monthlyCostAll']);
 const MIN_PASSWORD_LENGTH = 4;
 
 // URL slug of the deployed send-task-email Edge Function (see supabase/functions/send-task-email).
@@ -2063,6 +2063,35 @@ export const api = {
         if (data === 'INVALID_INPUT') throw new Error('Some details are missing. Please check the rows.');
         if (data === 'NO_ACCESS') throw new Error('You are not allowed to change Firm Costing, or your login has expired.');
         return { success: true } as T;
+      }
+
+      case 'monthlyCostMine': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        const { data, error } = await supabase.rpc('app_monthly_cost_mine', { p_session: session.token, p_fy_start: payload.fyStart });
+        if (error) throw new Error(isMissingFunction(error) ? 'The Monthly Cost database update has not been run yet (supabase_monthly_cost.sql). Please tell Admin.' : 'Could not load your monthly cost. (' + error.message + ')');
+        if (data === null) throw new Error('Your login has expired. Please log out and log in again.');
+        return data as T;
+      }
+
+      case 'monthlyCostSave': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again, then try again.');
+        await this.assertSessionIsCurrentUser(session);
+        const { data, error } = await supabase.rpc('app_monthly_cost_save', { p_session: session.token, p_rows: payload.rows });
+        if (error) throw new Error(isMissingFunction(error) ? 'The Monthly Cost database update has not been run yet (supabase_monthly_cost.sql). Please tell Admin.' : 'Could not save. (' + error.message + ')');
+        if (data === 'INVALID_INPUT') throw new Error('Please check the amounts: numbers only, no future months, and a note for Others.');
+        if (data === 'NO_ACCESS') throw new Error('Your login has expired. Please log out and log in again.');
+        return { success: true } as T;
+      }
+
+      case 'monthlyCostAll': {
+        const session = readSession();
+        if (!session) throw new Error('Please log out and log in again.');
+        const { data, error } = await supabase.rpc('app_monthly_cost_all', { p_session: session.token, p_fy_start: payload.fyStart });
+        if (error) throw new Error(isMissingFunction(error) ? 'The Monthly Cost database update has not been run yet (supabase_monthly_cost.sql). Please tell Admin.' : 'Could not load submissions. (' + error.message + ')');
+        if (data === null) throw new Error('Only Admin and Assistant Director and above can see everyone\'s monthly cost.');
+        return data as T;
       }
 
       case 'examLeaveList': {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, BarChart3, Briefcase, CheckSquare, ClipboardList, FileText, GraduationCap, Receipt, Search, Shield, User as UserIcon, Users } from 'lucide-react';
+import { Bell, BarChart3, Wallet, Briefcase, CheckSquare, ClipboardList, FileText, GraduationCap, Receipt, Search, Shield, User as UserIcon, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useLivePolling } from '../../lib/useLivePolling';
@@ -13,7 +13,7 @@ import { examLeaveService } from '../../services/examLeaveService';
 import { tabAccessService } from '../../services/tabAccessService';
 import { MyTabAccess, TabAccessKey } from '../../types';
 
-export type TabKey = 'own' | 'team' | 'manpower' | 'firm-costing' | 'exam-leave' | 'invoices' | 'proposals' | 'tenders' | 'requests' | 'notifications' | 'profile' | 'admin';
+export type TabKey = 'own' | 'team' | 'manpower' | 'monthly-cost' | 'firm-costing' | 'exam-leave' | 'invoices' | 'proposals' | 'tenders' | 'requests' | 'notifications' | 'profile' | 'admin';
 
 interface NavigationTabsProps {
   activeTab: TabKey;
@@ -251,6 +251,15 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
           Manpower
         </button>
       )}
+
+      {/* Monthly Cost: everyone enters their own; Admin, AD and above also see all submissions */}
+      <button
+        className={`tab-btn ${activeTab === 'monthly-cost' ? 'active' : ''}`}
+        onClick={() => onSelectTab('monthly-cost')}
+      >
+        <Wallet size={15} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+        Monthly Cost
+      </button>
 
       {/* Firm Costing: Admin, Assistant Director and above */}
       {showFirmCostingTab && (

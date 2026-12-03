@@ -459,3 +459,29 @@ export interface StaffExamLeaveRecord {
   status?: 'Approved' | 'Pending' | 'Rejected';
   notes?: string;
 }
+
+/** One month of the Monthly Cost tab (amounts in BDT). month = 'YYYY-MM'. */
+export interface MonthlyCostRow {
+  month: string;
+  salary: number;
+  conveyance: number;
+  others: number;
+  othersNote: string;
+  submittedAt?: string;
+  updatedAt?: string;
+}
+
+/** The logged-in person's own Monthly Cost for one financial year, plus their Manpower figures as a starting point. */
+export interface MyMonthlyCost {
+  defaults: { salary: number; conveyance: number } | null;
+  rows: MonthlyCostRow[];
+}
+
+/** One person in the Admin / AD review of Monthly Cost. */
+export interface MonthlyCostPerson {
+  userId: string;
+  empId: string;
+  name: string;
+  designation: string;
+  rows: MonthlyCostRow[];
+}

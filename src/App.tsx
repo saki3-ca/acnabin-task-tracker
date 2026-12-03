@@ -27,6 +27,7 @@ import { NotificationsView } from './components/notifications/NotificationsView'
 import { NotificationProvider } from './context/NotificationContext';
 import { CompletedTasksModal } from './components/tasks/CompletedTasksModal';
 import { ManpowerView } from './components/manpower/ManpowerView';
+import { MonthlyCostView } from './components/monthlyCost/MonthlyCostView';
 import { TenderAgentView } from './components/tenders/TenderAgentView';
 import { InvoiceTracker } from './components/invoices/InvoiceTracker';
 import { ProposalTracker } from './components/proposals/ProposalTracker';
@@ -322,6 +323,8 @@ const MainApp: React.FC = () => {
       {activeTab === 'manpower' && (
         <ManpowerView />
       )}
+
+      {activeTab === 'monthly-cost' && <MonthlyCostView />}
 
       {activeTab === 'firm-costing' && <FirmCosting />}
 
