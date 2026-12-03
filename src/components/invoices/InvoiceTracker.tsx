@@ -802,6 +802,38 @@ export const InvoiceTracker: React.FC = () => {
                     ))
                   )}
                 </tbody>
+                {rows.length > 0 && (
+                  <tfoot>
+                    <tr>
+                      {cols.map(c => {
+                        const sum = c.key === 'amt' || c.key === 'tds' || c.key === 'vds'
+                          ? rows.reduce((s, i) => s + toNum(c.key === 'amt' ? i.amount : c.key === 'tds' ? i.tds : i.vds), 0)
+                          : null;
+                        return (
+                          <td
+                            key={c.key}
+                            style={{
+                              ...stickyStyle(c, false),
+                              position: 'sticky',
+                              bottom: 0,
+                              zIndex: c.sticky ? 4 : 2,
+                              textAlign: c.key === 'client' ? 'left' : c.align,
+                              whiteSpace: 'nowrap',
+                              fontWeight: 700,
+                              background: isGlass ? 'linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)), var(--table-sticky-bg)' : '#F1F5F9',
+                              color: isGlass ? '#FFFFFF' : undefined,
+                              borderTop: isGlass ? '2px solid rgba(255, 255, 255, 0.3)' : '2px solid var(--line)',
+                              borderRight: isGlass ? '1px solid rgba(255, 255, 255, 0.06)' : undefined,
+                              padding: '9px 8px'
+                            }}
+                          >
+                            {c.key === 'client' ? `TOTAL (${rows.length} invoice${rows.length === 1 ? '' : 's'})` : sum !== null ? fmtMoney(sum) : ''}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
