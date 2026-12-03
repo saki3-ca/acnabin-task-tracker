@@ -116,9 +116,10 @@ export const LeaverApprovals: React.FC = () => {
             </div>
           )}
 
-          {forms.length > 0 && (
+          {/* only open links are listed; closed and expired ones stay in the database (their entries keep their history) */}
+          {openForms.length > 0 && (
             <div className="mc-forms">
-              {forms.map(f => (
+              {openForms.map(f => (
                 <div key={f.id} className="mc-form-row">
                   <span className={`mc-chip ${f.open ? 'ok' : 'upcoming'}`}>{f.open ? 'Open' : f.closedAt ? 'Closed' : 'Expired'}</span>
                   <span><strong>{fyLabel(f.fyStart)}</strong> · made {fmtDate(f.createdAt)} · {f.open ? `until ${fmtDate(f.expiresAt)}` : f.closedAt ? `closed ${fmtDate(f.closedAt)}` : `ended ${fmtDate(f.expiresAt)}`}</span>
