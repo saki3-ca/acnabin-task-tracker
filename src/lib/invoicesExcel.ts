@@ -9,7 +9,8 @@ const BORDER = { top: LINE, left: LINE, bottom: LINE, right: LINE };
 
 const toDate = (iso?: string): Date | null => {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
-  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  // Excel reads dates as UTC: local midnight in Dhaka (UTC+6) would show as the day before
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 };
 

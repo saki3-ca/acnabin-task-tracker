@@ -433,9 +433,8 @@ export const InvoiceTracker: React.FC = () => {
     });
 
     const invList = invoices.filter(inv => {
-      if (inv.forMonth?.toLowerCase() === monthlyMonth.toLowerCase() && String(inv.year) === String(monthlyYear)) return true;
-      if (inv.invoiceDate && inv.invoiceDate.startsWith(targetYearMonth)) return true;
-      return false;
+      if (inv.invoiceDate && /^\d{4}-\d{2}/.test(inv.invoiceDate)) return inv.invoiceDate.startsWith(targetYearMonth);
+      return inv.forMonth?.toLowerCase() === monthlyMonth.toLowerCase() && String(inv.year) === String(monthlyYear);
     });
 
     const colAmt = colList.reduce((s, i) => s + toNum(i.amount), 0);

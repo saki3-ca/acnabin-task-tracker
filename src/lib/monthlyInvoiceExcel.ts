@@ -3,7 +3,8 @@ import { MONTHS, toNum } from './invoices';
 
 const toDate = (iso?: string): Date | null => {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
-  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  // Excel reads dates as UTC: local midnight in Dhaka (UTC+6) would show as the day before
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
@@ -345,14 +346,10 @@ export async function downloadMonthlyInvoicesExcel(
     cell.fill = headerFill;
   });
 
+  // Invoices raised in this month (by invoice date); "For the month" is used only when there is no invoice date
   const invoicedRows = invoices.filter(inv => {
-    if (inv.forMonth?.toLowerCase() === monthName.toLowerCase() && String(inv.year) === String(yearNum)) {
-      return true;
-    }
-    if (inv.invoiceDate && inv.invoiceDate.startsWith(targetYearMonth)) {
-      return true;
-    }
-    return false;
+    if (inv.invoiceDate && /^\d{4}-\d{2}/.test(inv.invoiceDate)) return inv.invoiceDate.startsWith(targetYearMonth);
+    return inv.forMonth?.toLowerCase() === monthName.toLowerCase() && String(inv.year) === String(yearNum);
   });
 
   let curInvRow = 7;
