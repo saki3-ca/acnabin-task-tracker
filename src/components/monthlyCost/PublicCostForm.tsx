@@ -87,16 +87,15 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
     <div className="auth-card-header">
       <img src="/acnabin-logo.png" alt={BRAND.name} className="mc-public-logo" style={{ margin: '0 auto 12px' }} />
       <h2 className="auth-card-title">{title}</h2>
-      <p className="auth-card-subtitle">{BRAND.name}</p>
     </div>
   );
 
   if (info.state === 'LOADING') {
-    return <div className="auth-shell"><div className="auth-card">{header('Monthly Cost')}<div className="loading-indicator">Opening the form…</div></div></div>;
+    return <div className="auth-shell mc-pc-shell"><div className="auth-card">{header('Monthly Cost')}<div className="loading-indicator">Opening the form…</div></div></div>;
   }
   if (done) {
     return (
-      <div className="auth-shell"><div className="auth-card">
+      <div className="auth-shell mc-pc-shell"><div className="auth-card">
         {header('Thank you')}
         <div className="mc-msg ok"><CheckCircle2 size={15} />Your monthly cost has been sent to ACNABIN.</div>
         <p className="mc-muted-text" style={{ textAlign: 'center', margin: 0 }}>ACNABIN will check it. If something needs to change, please contact them.</p>
@@ -104,7 +103,7 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
     );
   }
   if (info.state !== 'OPEN') {
-    return <div className="auth-shell"><div className="auth-card">{header('Monthly Cost')}<div className="auth-alert-error">{CLOSED_TEXT[info.state]}</div></div></div>;
+    return <div className="auth-shell mc-pc-shell"><div className="auth-card">{header('Monthly Cost')}<div className="auth-alert-error">{CLOSED_TEXT[info.state]}</div></div></div>;
   }
 
   const total = picked.reduce((t, m) => t + amt(rowOf(m).salary) + amt(rowOf(m).conveyance) + amt(rowOf(m).others), 0);
@@ -151,6 +150,9 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
         </div>
       </div>
 
+      <details className="mc-pc-help-toggle">
+        <summary>What goes in each box?</summary>
+      </details>
       <dl className="mc-help-grid mc-public-help">
         <div><dt>Salary / Allowance</dt><dd>Your monthly salary or allowance, as paid for that month.</dd></div>
         <div><dt>Conveyance</dt><dd>The fixed monthly conveyance or transport allowance.</dd></div>
@@ -158,8 +160,56 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
         <div><dt>Amounts</dt><dd>In Taka (BDT), numbers only.</dd></div>
       </dl>
 
+      {/* phones: one card per month (the table below is for wider screens) */}
       {picked.length > 0 && (
-        <div className="table-card">
+        <div className="mc-pc-cards">
+          {picked.map(m => {
+            const r = rowOf(m);
+            const t = amt(r.salary) + amt(r.conveyance) + amt(r.others);
+            const field = (k: 'salary' | 'conveyance' | 'others', label: string, hint?: string) => (
+              <label className="mc-pc-field">
+                <span>{label}{hint && <em>{hint}</em>}</span>
+                <input
+                  className="form-input mc-pc-amt"
+                  inputMode="numeric"
+                  enterKeyHint="next"
+                  placeholder="0"
+                  value={withCommas(r[k])}
+                  onChange={e => set(m, { [k]: cleanAmount(e.target.value) })}
+                  aria-label={`${k} ${monthName(m)} (phone)`}
+                />
+              </label>
+            );
+            return (
+              <section key={m} className="mc-pc-card">
+                <header>
+                  <strong>{monthName(m)}</strong>
+                  <span className="mc-money">{t ? bdt(t) : '৳ 0'}</span>
+                </header>
+                {field('salary', 'Salary / Allowance', '*')}
+                {field('conveyance', 'Conveyance')}
+                {field('others', 'Others', ' (if any)')}
+                {amt(r.others) > 0 && (
+                  <label className="mc-pc-field">
+                    <span>What was Others for?<em>*</em></span>
+                    <input
+                      className={`form-input mc-pc-text ${noteMissing(r) ? 'invalid' : ''}`}
+                      value={r.othersNote}
+                      maxLength={200}
+                      placeholder="e.g. mobile bill"
+                      onChange={e => set(m, { othersNote: e.target.value })}
+                      aria-label={`Others note ${monthName(m)} (phone)`}
+                    />
+                  </label>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {picked.length > 0 && (
+        <div className="table-card mc-pc-table">
           <div className="banner-strip banner-maroon" style={{ justifyContent: 'center', padding: '0 16px' }}>
             <span>YOUR MONTHLY COST</span>
           </div>
@@ -222,9 +272,10 @@ export const PublicCostForm: React.FC<{ token: string }> = ({ token }) => {
 
       {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span className="mc-muted-text">ACNABIN checks every entry before it is used. Please check the numbers first.</span>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submit()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <div className="mc-pc-submit">
+        <span className="mc-muted-text mc-pc-note">ACNABIN checks every entry before it is used. Please check the numbers first.</span>
+        {picked.length > 0 && <span className="mc-pc-sum">Total <strong>{bdt(total)}</strong></span>}
+        <button type="button" className="btn btn-primary mc-pc-send" disabled={busy} onClick={() => void submit()}>
           <Send size={15} /> {busy ? 'Sending…' : 'Send to ACNABIN'}
         </button>
       </div>

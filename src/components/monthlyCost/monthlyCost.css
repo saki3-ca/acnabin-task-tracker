@@ -129,3 +129,55 @@
 .mc-del-btn { margin-left: 6px; vertical-align: middle; border: 1px solid transparent; background: none; color: var(--ink-muted); border-radius: 6px; padding: 3px 4px; cursor: pointer; display: inline-flex; }
 .mc-del-btn:hover:not(:disabled) { color: var(--maroon-dark); background: var(--maroon-light); border-color: var(--line); }
 .mc-del-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Shared link page: phone first ---------- */
+.mc-pc-cards { display: none; }
+.mc-pc-help-toggle { display: none; }
+.mc-pc-submit { display: flex; justify-content: flex-end; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mc-pc-sum { display: none; }
+.mc-pc-send { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+@media (max-width: 720px) {
+  .mc-public { padding: 14px 12px 0; gap: 12px; }
+  .mc-public .mc-public-fields { display: grid; grid-template-columns: 1fr !important; gap: 12px; }
+  .mc-public .mc-bar { margin: 0; }
+  .mc-public-head { gap: 10px; }
+  .mc-public-logo { height: 36px; max-width: 150px; }
+  .mc-public-head > div { padding-left: 10px; }
+  .mc-public-head h1 { font-size: 20px; }
+  .mc-public .filter-bar { padding: 12px; }
+  .mc-public .form-field label { font-size: 13px; }
+  .mc-public .form-input { font-size: 16px; height: 48px; }   /* 16px stops iPhone zooming in */
+  .mc-month-chips { gap: 8px; }
+  .mc-month-chip { min-height: 44px; padding: 8px 14px; font-size: 15px; border-radius: 22px; flex: 1 1 100px; white-space: nowrap; }
+
+  .mc-pc-help-toggle { display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 0 14px; }
+  .mc-pc-help-toggle summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: 14px; color: var(--ink); cursor: pointer; }
+  .mc-pc-help-toggle:not([open]) + .mc-public-help { display: none; }
+  .mc-pc-help-toggle[open] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: none; }
+  .mc-pc-help-toggle[open] + .mc-public-help { margin-top: -12px; border-top: none; border-top-left-radius: 0; border-top-right-radius: 0; grid-template-columns: 1fr; padding: 0 14px 12px; }
+  .mc-public-help dt { font-size: 14px; }
+  .mc-public-help dd { font-size: 14px; }
+
+  .mc-pc-table { display: none; }
+  .mc-pc-cards { display: flex; flex-direction: column; gap: 12px; }
+  .mc-pc-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 0 14px 14px; }
+  .mc-pc-card header { display: flex; justify-content: space-between; align-items: center; margin: 0 -14px; padding: 12px 14px; background: var(--maroon); color: #fff; }
+  .mc-pc-card header strong { font-size: 16px; }
+  .mc-pc-card header .mc-money { color: #fff; font-size: 15px; }
+  .mc-pc-field { display: flex; flex-direction: column; gap: 6px; }
+  .mc-pc-field > span { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .mc-pc-field em { font-style: normal; color: var(--ink-muted); font-weight: 400; }
+  .mc-pc-amt { text-align: right; font-family: monospace; font-weight: 700; font-size: 18px !important; }
+  .mc-pc-text.invalid { border-color: var(--maroon) !important; background: var(--maroon-light); }
+
+  /* Send button stays at the bottom of the screen */
+  .mc-pc-submit { position: sticky; bottom: 0; z-index: 5; margin: 0 -12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--white, #fff); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,0.06); flex-wrap: nowrap; justify-content: space-between; }
+  .mc-pc-note { display: none; }
+  .mc-pc-sum { display: block; font-size: 13px; color: var(--ink-soft); white-space: nowrap; }
+  .mc-pc-sum strong { display: block; font-size: 17px; color: var(--ink); font-family: monospace; }
+  .mc-pc-send { min-height: 48px; font-size: 16px; padding: 0 20px; flex: 1 1 auto; max-width: 260px; margin-left: auto; }
+  .mc-public .auth-alert-error { font-size: 14px; }
+  .mc-pc-shell { padding: 16px 12px; }
+  .mc-pc-shell .auth-card { padding: 28px 20px; }
+}
