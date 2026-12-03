@@ -13,6 +13,16 @@ const getLastDayOfMonth = (year: number, monthIndex: number): number => {
   return d.getDate();
 };
 
+// The total is saved with its value too, so it shows even where formulas are not recalculated (previews, phones)
+const sumColumn = (ws: { getCell: (r: number, c: number) => { value: unknown } }, col: number, from: number, to: number): number => {
+  let s = 0;
+  for (let r = from; r <= to; r++) {
+    const v = ws.getCell(r, col).value;
+    if (typeof v === 'number') s += v;
+  }
+  return Math.round(s * 100) / 100;
+};
+
 export interface MonthlyExcelOptions {
   month: string; // e.g. "September"
   year: string;  // e.g. "2026"
@@ -271,7 +281,8 @@ export async function downloadMonthlyInvoicesExcel(
   [6, 7, 8, 9, 10, 11].forEach(colIdx => {
     const colLetter = wsCol.getColumn(colIdx).letter;
     tot1.getCell(colIdx).value = {
-      formula: `SUM(${colLetter}9:${colLetter}${lastDataRowCol})`
+      formula: `SUM(${colLetter}9:${colLetter}${lastDataRowCol})`,
+      result: sumColumn(wsCol, colIdx, 9, lastDataRowCol)
     };
     tot1.getCell(colIdx).font = fontTotal;
     tot1.getCell(colIdx).alignment = { horizontal: 'right', vertical: 'middle' };
@@ -431,7 +442,8 @@ export async function downloadMonthlyInvoicesExcel(
   [7, 8, 9].forEach(colIdx => {
     const colLetter = wsInv.getColumn(colIdx).letter;
     tot2.getCell(colIdx).value = {
-      formula: `SUM(${colLetter}7:${colLetter}${lastDataRowInv})`
+      formula: `SUM(${colLetter}7:${colLetter}${lastDataRowInv})`,
+      result: sumColumn(wsInv, colIdx, 7, lastDataRowInv)
     };
     tot2.getCell(colIdx).font = fontTotal;
     tot2.getCell(colIdx).alignment = { horizontal: 'right', vertical: 'middle' };
