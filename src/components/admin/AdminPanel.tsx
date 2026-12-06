@@ -13,8 +13,9 @@ import { TabAccessManager } from './TabAccessManager';
 import { TaskLog } from './TaskLog';
 import { LeaverApprovals } from '../monthlyCost/LeaverApprovals';
 import { UserAnalyticsDashboard } from './UserAnalyticsDashboard';
+import { AppThemeSettings } from './AppThemeSettings';
 
-type Section = 'users' | 'analytics' | 'access' | 'managers' | 'import' | 'log' | 'monthly-cost';
+type Section = 'users' | 'analytics' | 'access' | 'managers' | 'import' | 'log' | 'monthly-cost' | 'theme';
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'users', label: 'Users & Roles' },
   { key: 'analytics', label: 'User Analytics' },
@@ -22,7 +23,8 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: 'managers', label: 'Manager Access' },
   { key: 'import', label: 'Staff Import' },
   { key: 'log', label: 'Task Log' },
-  { key: 'monthly-cost', label: 'Monthly Cost Approvals' }
+  { key: 'monthly-cost', label: 'Monthly Cost Approvals' },
+  { key: 'theme', label: 'App Theme' }
 ];
 export const AdminPanel: React.FC = () => {
   const { theme } = useAppTheme();
@@ -260,6 +262,8 @@ export const AdminPanel: React.FC = () => {
       {section === 'monthly-cost' && <LeaverApprovals />}
 
       {section === 'analytics' && <UserAnalyticsDashboard />}
+
+      {section === 'theme' && <AppThemeSettings />}
 
       {section === 'managers' && (
         <>

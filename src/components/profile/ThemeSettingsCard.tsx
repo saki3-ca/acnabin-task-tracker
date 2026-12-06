@@ -10,7 +10,7 @@ const OPTIONS: { id: AppTheme; label: string; note: string; Icon: typeof Sun }[]
 
 /** "Theme settings" button for the profile header; opens a small menu with Light (Classic) and Dark (Glass). */
 export const ThemeSettingsCard: React.FC = () => {
-  const { theme, setPersonalTheme } = useAppTheme();
+  const { theme, setPersonalTheme, choiceEnabled } = useAppTheme();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -27,6 +27,9 @@ export const ThemeSettingsCard: React.FC = () => {
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+
+  // Admin turned staff theme choice off: everyone sees the firm theme
+  if (!choiceEnabled) return null;
 
   return (
     <div ref={ref} style={{ position: 'relative' }}>

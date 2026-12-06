@@ -23,6 +23,20 @@ export const appThemeService = {
     await api.callBackend('appThemeSet', { theme });
   },
 
+  /** Can staff pick their own Light/Dark look? (Admin switch; defaults to yes.) Allowed without login. */
+  async getChoiceEnabled(): Promise<boolean> {
+    try {
+      return await api.callBackend<boolean>('appThemeChoiceGet', {});
+    } catch {
+      return true;
+    }
+  },
+
+  /** Admin only. Off = everyone sees the firm theme and the Theme settings button is hidden. */
+  async setChoiceEnabled(enabled: boolean): Promise<void> {
+    await api.callBackend('appThemeChoiceSet', { enabled });
+  },
+
   /**
    * Persists personal user theme preference to the database for tracking & sync.
    */

@@ -6,6 +6,7 @@ import { appThemeService, AppTheme } from '../services/appThemeService';
 const STORAGE_KEY = 'acnabin_ui_theme';
 const DEV_PREVIEW_KEY = 'acnabin_dev_ui_theme';
 const PERSONAL_KEY_PREFIX = 'acnabin_user_theme_';
+const CHOICE_KEY = 'acnabin_theme_choice_enabled';
 
 interface ThemeContextValue {
   /** The theme actually shown: browser preview, else the person's own choice, else the firm default. */
@@ -15,6 +16,9 @@ interface ThemeContextValue {
   /** This person's own choice, or null to follow the firm default. */
   personalTheme: AppTheme | null;
   setPersonalTheme: (theme: AppTheme | null) => void;
+  /** Admin switch: false = everyone sees the firm default and cannot pick their own. */
+  choiceEnabled: boolean;
+  saveChoiceEnabled: (enabled: boolean) => Promise<void>;
   previewTheme: (theme: AppTheme) => void;
   saveTheme: (theme: AppTheme) => Promise<void>;
   isDevOverride: boolean;
@@ -59,10 +63,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [defaultTheme, setDefaultTheme] = useState<AppTheme>(getCachedDefault);
   const [preview, setPreview] = useState<AppTheme | null>(getDevPreview);
   const [personalTheme, setPersonalState] = useState<AppTheme | null>(() => readPersonal(empId));
+  const [choiceEnabled, setChoiceEnabled] = useState<boolean>(() => {
+    try { return localStorage.getItem(CHOICE_KEY) !== 'false'; } catch { return true; }
+  });
   const [isLoading, setIsLoading] = useState(false);
 
   const isDevOverride = Boolean(import.meta.env.DEV && preview);
-  const theme: AppTheme = preview ?? personalTheme ?? defaultTheme;
+  const theme: AppTheme = preview ?? (choiceEnabled ? personalTheme : null) ?? defaultTheme;
 
   // Each person keeps their own choice; reload it when someone else signs in
   useEffect(() => {
@@ -85,9 +92,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const refreshTheme = useCallback(async () => {
     try {
       setIsLoading(true);
-      const dbTheme = await appThemeService.getTheme();
+      const [dbTheme, dbChoice] = await Promise.all([appThemeService.getTheme(), appThemeService.getChoiceEnabled()]);
       setDefaultTheme(dbTheme);
+      setChoiceEnabled(dbChoice);
       localStorage.setItem(STORAGE_KEY, dbTheme);
+      localStorage.setItem(CHOICE_KEY, String(dbChoice));
     } catch {
       // Keep current theme on network failure
     } finally {
@@ -127,6 +136,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, []);
 
+  // Admin turns staff theme choice on/off for everyone
+  const saveChoiceEnabled = useCallback(async (enabled: boolean) => {
+    await appThemeService.setChoiceEnabled(enabled);
+    setChoiceEnabled(enabled);
+    try { localStorage.setItem(CHOICE_KEY, String(enabled)); } catch { /* ignore */ }
+  }, []);
+
   // Anyone saves their own look; null goes back to the firm default
   const setPersonalTheme = useCallback((newTheme: AppTheme | null) => {
     setPersonalState(newTheme);
@@ -156,6 +172,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         defaultTheme,
         personalTheme,
         setPersonalTheme,
+        choiceEnabled,
+        saveChoiceEnabled,
         previewTheme,
         saveTheme,
         isDevOverride,
