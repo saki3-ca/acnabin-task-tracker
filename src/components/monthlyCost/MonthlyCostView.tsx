@@ -32,8 +32,9 @@ export const MonthlyCostView: React.FC = () => {
   const { currentUser } = useAuth();
   const canReview = canViewManpower(currentUser);
   const isAdmin = currentUser?.role === 'ADMIN';
-  // Admin has no salary of their own, so they land on the review
-  const [view, setView] = useState<View>(isAdmin ? 'all' : 'mine');
+  // Admin and Partners have no salary of their own here, so they only see the review
+  const noOwnCost = isAdmin || (currentUser?.designation || '').toLowerCase().trim() === 'partner';
+  const [view, setView] = useState<View>(noOwnCost ? 'all' : 'mine');
   // the year of the month that just ended (in July, last year is the one being filled)
   const thisFy = fyStartOf(addMonths(nowMonth(), -1));
   const [fy, setFy] = useState(thisFy);
@@ -47,7 +48,7 @@ export const MonthlyCostView: React.FC = () => {
   const switcher = (
     <ViewSwitcherPill
       view={view}
-      onView={canReview && !isAdmin ? v => { if (v !== view && okToLeave()) { dirtyRef.current = false; setView(v); } } : undefined}
+      onView={canReview && !noOwnCost ? v => { if (v !== view && okToLeave()) { dirtyRef.current = false; setView(v); } } : undefined}
       fy={fy}
       onFy={y => { if (y !== fy && okToLeave()) { dirtyRef.current = false; setFy(y); } }}
       fyChoices={[thisFy, thisFy - 1]}

@@ -266,8 +266,8 @@ DECLARE
 BEGIN
   v_user := public._monthly_cost_caller(p_session);
   IF v_user.id IS NULL OR NOT public._monthly_cost_tab_ok(v_user) THEN RETURN 'NO_ACCESS'; END IF;
-  -- Admin has no salary of their own here
-  IF v_user.role = 'ADMIN' THEN RETURN 'NO_ACCESS'; END IF;
+  -- Admin and Partners have no salary of their own here (same rule as Manpower headcount)
+  IF v_user.role = 'ADMIN' OR lower(btrim(COALESCE(v_user.designation, ''))) = 'partner' THEN RETURN 'NO_ACCESS'; END IF;
   RETURN public._monthly_cost_write(v_user.id, v_user.emp_id, 'PORTAL', p_rows);
 END;
 $$;
@@ -309,6 +309,7 @@ BEGIN
         ), '[]'::jsonb)) AS obj
       FROM public.users u
       WHERE COALESCE(u.role, 'USER') <> 'ADMIN'
+        AND lower(btrim(COALESCE(u.designation, ''))) <> 'partner'   -- Partners are not staff cost (as in Manpower)
         -- active staff, and anyone who has since left but saved months this year
         AND (u.status = 'ACTIVE' OR EXISTS (
           SELECT 1 FROM public.staff_monthly_cost c WHERE c.user_id = u.id AND c.month BETWEEN v_from AND v_to))
