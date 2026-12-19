@@ -503,7 +503,7 @@ const AllSubmissions: React.FC<{ fy: number; switcher: React.ReactNode; canDelet
           </BannerButton>
         </div>
         <div className="table-responsive" style={{ minHeight: '440px' }}>
-          <table className="data-table maroon-table mc-table">
+          <table className="data-table maroon-table mc-table m-cards">
             <thead>
               <tr>
                 <th style={{ width: '40px', textAlign: 'center' }}>SL.</th>

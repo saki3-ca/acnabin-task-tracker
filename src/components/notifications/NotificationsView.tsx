@@ -322,7 +322,7 @@ export const NotificationsView: React.FC = () => {
         </div>
 
         <div className="table-responsive" style={{ minHeight: '170px' }}>
-          <table className="data-table maroon-table">
+          <table className="data-table maroon-table m-cards">
             <thead>
               <tr>
                 <th style={{ width: '40px', textAlign: 'center' }}>SL.</th>
@@ -432,7 +432,7 @@ export const NotificationsView: React.FC = () => {
         </div>
 
         <div className="table-responsive" style={{ minHeight: '110px' }}>
-          <table className="data-table teal-table">
+          <table className="data-table teal-table m-cards">
             <thead>
               <tr>
                 <th style={{ width: '40px', textAlign: 'center' }}>SL.</th>

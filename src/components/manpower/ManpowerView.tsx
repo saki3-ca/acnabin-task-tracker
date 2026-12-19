@@ -972,7 +972,7 @@ const FullManpowerView: React.FC = () => {
             </div>
 
             <div className="table-responsive" style={{ minHeight: '440px' }}>
-              <table className="data-table maroon-table">
+              <table className="data-table maroon-table m-cards">
                 <thead>
                   <tr>
                     <th style={{ width: '40px', minWidth: '40px', textAlign: 'center' }}>SL.</th>

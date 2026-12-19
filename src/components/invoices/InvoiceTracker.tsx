@@ -729,7 +729,7 @@ export const InvoiceTracker: React.FC = () => {
             </div>
 
             <div className="table-responsive" style={{ minHeight: '440px', maxHeight: '70vh' }}>
-              <table className="data-table" style={{ minWidth: `${totalWidth}px`, tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
+              <table className="data-table m-cards" style={{ minWidth: `${totalWidth}px`, tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
                 <colgroup>
                   {cols.map(c => (
                     <col key={c.key} style={{ width: `${c.w}px` }} />

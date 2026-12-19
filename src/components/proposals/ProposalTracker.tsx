@@ -259,7 +259,7 @@ export const ProposalTracker: React.FC = () => {
 
   const table = (rows: Proposal[], empty: string, withDays: boolean) => (
     <div className="table-responsive">
-      <table className="data-table" style={{ minWidth: '1350px', tableLayout: 'fixed' }}>
+      <table className="data-table m-cards" style={{ minWidth: '1350px', tableLayout: 'fixed' }}>
         <colgroup>
           <col style={{ width: '44px' }} />
           <col style={{ width: '280px' }} />
