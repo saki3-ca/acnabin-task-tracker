@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, BarChart3, Wallet, Briefcase, CheckSquare, ClipboardList, FileText, GraduationCap, Receipt, Search, Shield, User as UserIcon, Users } from 'lucide-react';
+import { Bell, BarChart3, LayoutGrid, X, Wallet, Briefcase, CheckSquare, ClipboardList, FileText, GraduationCap, Receipt, Search, Shield, User as UserIcon, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useLivePolling } from '../../lib/useLivePolling';
@@ -40,6 +40,16 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
 }) => {
   const { currentUser } = useAuth();
   const { pendingRequestsCount, unreadCount } = useNotifications();
+
+  // Phones: the bottom bar shows the first 4 tabs and a "More" button that opens the rest as a grid
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => { setMoreOpen(false); }, [activeTab]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoreOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moreOpen]);
 
   // On a phone the tab strip scrolls sideways: keep the open tab in view
   useEffect(() => {
@@ -170,7 +180,9 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   const showAdminTab = currentUser.role === 'ADMIN';
 
   return (
-    <nav className="nav-tabs" aria-label="Dashboard views">
+    <>
+    {moreOpen && <div className="tab-more-backdrop" onClick={() => setMoreOpen(false)} aria-hidden="true" />}
+    <nav className={`nav-tabs${moreOpen ? ' more-open' : ''}`} aria-label="Dashboard views">
       {/* 1. My Tasks */}
       <button
         className={`tab-btn ${activeTab === 'own' ? 'active' : ''}`}
@@ -339,6 +351,17 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
           Admin Panel
         </button>
       )}
+      {/* Phones only (hidden on desktop by mobile.css): opens / closes the rest of the tabs */}
+      <button
+        type="button"
+        className="tab-btn tab-more-btn"
+        onClick={() => setMoreOpen(o => !o)}
+        aria-expanded={moreOpen}
+      >
+        {moreOpen ? <X size={15} /> : <LayoutGrid size={15} />}
+        {moreOpen ? 'Close' : 'More'}
+      </button>
     </nav>
+    </>
   );
 };

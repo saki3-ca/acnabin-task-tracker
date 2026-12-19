@@ -33,6 +33,12 @@ label,
   overscroll-behavior-x: contain;
 }
 
+/* the bottom bar's "More" button exists only on phones */
+.tab-more-btn,
+.tab-more-backdrop {
+  display: none;
+}
+
 @keyframes sheetUp {
   from { transform: translateY(24px); opacity: 0.6; }
   to { transform: translateY(0); opacity: 1; }
@@ -196,6 +202,52 @@ label,
   .tab-btn.admin-tab.active {
     background: rgba(21, 110, 102, 0.14);
   }
+  /* ---------- More: first 4 tabs in the bar, the rest open as a grid above it ---------- */
+  .nav-tabs:has(> :nth-child(6)) {
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .nav-tabs:has(> :nth-child(6)) > .tab-btn {
+    flex: 1 1 0 !important;
+    min-width: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+  .nav-tabs:has(> :nth-child(6)) > .tab-more-btn {
+    display: flex;
+  }
+  .nav-tabs:not(.more-open) > .tab-btn:nth-child(n+5):not(.tab-more-btn) {
+    display: none;
+  }
+  /* the open tab is one of the hidden ones: light up More instead */
+  .nav-tabs:not(.more-open):has(> .tab-btn.active:nth-child(n+5):not(.tab-more-btn)) > .tab-more-btn {
+    background: rgba(139, 20, 32, 0.12);
+    color: var(--maroon, #8B1420);
+  }
+  .nav-tabs.more-open {
+    flex-wrap: wrap !important;
+    row-gap: 4px;
+    border-radius: 22px;
+    animation: sheetUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .nav-tabs.more-open > .tab-btn {
+    flex: 0 0 calc((100% - 6px) / 4) !important;
+  }
+  .nav-tabs.more-open > .tab-more-btn {
+    margin-left: auto;
+  }
+  .tab-more-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    background: rgba(0, 0, 0, 0.28);
+  }
+  .tab-btn {
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
   /* count badges (requests, notifications) sit on the icon corner */
   .tab-btn > span {
     position: absolute;
