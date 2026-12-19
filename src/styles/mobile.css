@@ -268,12 +268,20 @@ label,
     margin-top: 0;
     white-space: nowrap;
   }
-  /* the Details / Summary switch gets its own slim full-width row */
-  .stat-pill:has(.segmented-control) {
+  /* the Details / Summary switch gets its own slim full-width row
+     (height grows when Admin's "HR data" switch sits under it, so the two never overlap) */
+  .stat-pill:has(.segmented-control),
+  .stat-pill:has(select) {
     flex: 1 1 100%;
     min-height: 0;
-    height: 40px !important;
+    height: auto !important;
     padding: 3px !important;
+  }
+  /* long labels (OUTSTANDING, ASSIGNMENTS) wrap between words, never mid-word */
+  .stat-pill-label {
+    overflow-wrap: normal !important;
+    word-break: normal !important;
+    letter-spacing: 0 !important;
   }
 
   /* ---------- filter bars: search on its own row, the drop-downs two per row ---------- */
@@ -357,9 +365,43 @@ label,
     margin-bottom: 14px;
   }
   .banner-strip {
-    justify-content: flex-start;
+    justify-content: space-between;
     text-align: left;
     padding: 10px 14px;
+    row-gap: 8px;
+  }
+  /* badges and buttons pinned to the bar's corners on desktop would sit on top of the
+     title on a phone: put them back in the flow so the bar wraps onto a second line */
+  .banner-strip > [style*="position: absolute"]:not([style*="z-index"]),
+  .banner-strip > * > [style*="position: absolute"]:not([style*="z-index"]),
+  .banner-strip .banner-strip-count,
+  .banner-strip .mc-banner-tag,
+  .banner-strip .mc-banner-btn {
+    position: static !important;
+    transform: none !important;
+  }
+  .banner-strip > div,
+  .banner-strip > span {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  /* "Add Task" only floats on the task tabs, so it never covers other tables */
+  .app-container:not([data-tab="own"]):not([data-tab="team"]) .user-actions-nav > .btn-primary {
+    display: none;
+  }
+
+  /* "Nothing here" messages in wide tables start at the left, where they can be seen */
+  .table-responsive td.empty-state,
+  .table-responsive td[colspan][style*="text-align: center"] {
+    text-align: left !important;
+  }
+  .table-responsive td.empty-state > *,
+  .table-responsive td[colspan][style*="text-align: center"] > * {
+    max-width: calc(100vw - 56px);
+    margin-left: 0 !important;
+    justify-content: flex-start !important;
+    align-items: flex-start !important;
   }
 
   /* ---------- wide tables keep scrolling sideways, with a hint ---------- */

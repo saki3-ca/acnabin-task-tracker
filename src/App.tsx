@@ -196,7 +196,7 @@ const MainApp: React.FC = () => {
   };
 
   return (
-    <div className="app-container">
+    <div className="app-container" data-tab={activeTab}>
       {sessionExpired && (
         <div
           role="alert"
