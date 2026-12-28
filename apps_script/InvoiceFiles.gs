@@ -23,8 +23,8 @@
  * If you ever change this code: Deploy > Manage deployments > pencil > Version: New version > Deploy.
  */
 
-const SUPABASE_URL = 'https://sjqcoxosfuvsrqoglqxn.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_YFlLmEIMXg6uVFSXi3mYaw_e_cFxP4a';
+const SUPABASE_URL = 'https://rfmrtkenvptymblvrghy.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_LTLwFNr4bpSaEOS-TCHFFg_wrWlNyRC';
 
 const ROOT_NAME = 'TDS-VDS';      // the main folder in My Drive (created automatically)
 const ROOT_FOLDER_ID = '';        // optional: paste the ID of an existing folder to use it instead
