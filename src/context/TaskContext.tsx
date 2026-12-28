@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isOverdue } from '../lib/dateUtils';
 import { useLivePolling } from '../lib/useLivePolling';
 import { taskService } from '../services/taskService';
@@ -32,6 +32,8 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [teamFilters, setTeamFilters] = useState<TaskFilter>({ status: 'All' });
   const [toast, setToast] = useState<string | null>(null);
+  const lastVersion = useRef<string | null>(null);
+  const lastFullFetch = useRef(0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -68,6 +70,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchTasks = async (silent = false) => {
     if (!currentUser?.id) return;
+    lastFullFetch.current = Date.now();
     if (!silent) setIsLoading(true); // background refreshes don't flash the loading state
     try {
       const [myResult, teamResult] = await Promise.allSettled([
@@ -116,8 +119,17 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Keep tasks up to date without a manual refresh
-  useLivePolling(() => fetchTasks(true), 10000, Boolean(currentUser?.id));
+  // Keep tasks up to date without a manual refresh. Every 15 s we only ask "did any task change?"
+  // (a few bytes); the full lists are downloaded again only when the answer is yes, or every 10 minutes
+  // (to pick up access changes that don't touch the tasks table).
+  const pollTasks = async () => {
+    const version = await taskService.getTasksVersion();
+    const stale = Date.now() - lastFullFetch.current > 10 * 60 * 1000;
+    if (version !== null && version === lastVersion.current && !stale) return;
+    await fetchTasks(true);
+    lastVersion.current = version;
+  };
+  useLivePolling(pollTasks, 15000, Boolean(currentUser?.id));
 
   useEffect(() => {
     if (currentUser?.id) {

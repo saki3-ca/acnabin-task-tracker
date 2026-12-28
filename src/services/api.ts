@@ -121,6 +121,10 @@ function mapToSystemDesignation(raw?: string): Designation {
 }
 
 // Map database snake_case columns to frontend types
+/** users columns the app needs for lists: everything mapUserFromDb reads except avatar_url and last login. */
+const USER_LIST_COLUMNS =
+  'id, name, emp_id, email, role, designation, signup_client_id, status, pending_approval, mobile, created_date, theme';
+
 function mapUserFromDb(row: any): User {
   const signupClientId = row.signup_client_id || '';
   const assignedClientIds = signupClientId
@@ -851,6 +855,18 @@ export const api = {
       // ----------------------------------------------------------------------
       // TASKS
       // ----------------------------------------------------------------------
+      case 'getTasksVersion': {
+        // Tiny "has anything changed?" check (one timestamp + a row count) so background refreshes
+        // only download the whole task list when a task was added, edited or deleted.
+        const { data, count, error } = await supabase
+          .from('tasks')
+          .select('last_updated', { count: 'exact' })
+          .order('last_updated', { ascending: false, nullsFirst: false })
+          .limit(1);
+        if (error) throw error;
+        return `${count ?? ''}|${data?.[0]?.last_updated ?? ''}` as T;
+      }
+
       case 'getMyTasks': {
         const targetUserId = payload?.userId || (await this.getCurrentUser())?.id;
         if (!targetUserId) return [] as T;
@@ -866,11 +882,16 @@ export const api = {
       }
 
       case 'getTeamTasks': {
-        const user = await this.getCurrentUser();
+        // Only read the saved login (a full users row, photo included) when no id was passed in
+        const user = payload?.userId ? null : await this.getCurrentUser();
         const targetUserId = payload?.userId || user?.id;
         if (!targetUserId) return [] as T;
 
-        const { data: callerUser } = await supabase.from('users').select('*').eq('id', targetUserId).maybeSingle();
+        const { data: callerUser } = await supabase
+          .from('users')
+          .select('role, designation, signup_client_id')
+          .eq('id', targetUserId)
+          .maybeSingle();
         const currentUserRole = callerUser?.role || user?.role || 'USER';
         const currentUserDesig = callerUser?.designation || user?.designation || 'Student';
 
@@ -2766,8 +2787,14 @@ export const api = {
       // ADMIN & USERS
       // ----------------------------------------------------------------------
       case 'getAllUsers': {
+        // Everyone's row WITHOUT the profile photo (stored as text, ~20-35 KB each): this list is
+        // refreshed in the background, and only the signed-in person's own photo is ever shown.
+        const listUsers = async () => {
+          const light = await supabase.from('users').select(USER_LIST_COLUMNS).order('name', { ascending: true });
+          return light.error ? supabase.from('users').select('*').order('name', { ascending: true }) : light;
+        };
         const [{ data, error }, { data: teamRows }] = await Promise.all([
-          supabase.from('users').select('*').order('name', { ascending: true }),
+          listUsers(),
           supabase.from('manager_student_access').select('manager_user_id, student_user_id').eq('status', 'ACTIVE')
         ]);
 
@@ -4093,6 +4120,9 @@ export const api = {
           academicYear: acadYear
         } as T;
       }
+
+      case 'getTasksVersion':
+        return null as T;
 
       default:
         throw new Error(`Unknown action: ${action}`);

@@ -55,14 +55,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(prev => {
         let activeUser: User | null = null;
         if (prev && users.some(u => u.id === prev.id)) {
-          activeUser = users.find(u => u.id === prev.id) || prev;
+          const fromList = users.find(u => u.id === prev.id);
+          // The background user list leaves photos out, so keep the photo we already have
+          activeUser = fromList ? { ...fromList, avatarUrl: fromList.avatarUrl || prev.avatarUrl } : prev;
         } else {
           const stored = localStorage.getItem('acnabin_current_user');
           if (stored) {
             try {
               const parsed = JSON.parse(stored);
               if (parsed && parsed.id) {
-                activeUser = users.find(u => u.id === parsed.id || u.empId === parsed.empId) || null;
+                const found = users.find(u => u.id === parsed.id || u.empId === parsed.empId);
+                activeUser = found ? { ...found, avatarUrl: found.avatarUrl || parsed.avatarUrl } : null;
               }
             } catch {}
           }
@@ -85,7 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Keep the user and client lists (dropdowns, names) fresh while the app stays open
-  useLivePolling(() => refreshContextData(), 60000, Boolean(currentUser));
+  useLivePolling(() => refreshContextData(), 5 * 60000, Boolean(currentUser));
 
   useEffect(() => {
     // If current user is already cached in localStorage, start prefetching client IDs immediately

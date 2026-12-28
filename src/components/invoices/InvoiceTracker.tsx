@@ -235,7 +235,7 @@ export const InvoiceTracker: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load, currentUser?.id]);
-  useLivePolling(() => load(), 30000, !modalOpen && !importOpen);
+  useLivePolling(() => load(), 120000, !modalOpen && !importOpen);
 
   // A background upload finished: refresh the file counts
   useEffect(() => {

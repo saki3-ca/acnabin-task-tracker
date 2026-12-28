@@ -108,8 +108,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void refreshTheme();
   }, [refreshTheme, empId]);
 
-  // Poll database every 60s
-  useLivePolling(() => refreshTheme(), 60000, true);
+  // Check the firm theme every 5 minutes
+  useLivePolling(() => refreshTheme(), 5 * 60000, true);
 
   // Preview for this browser tab only (nothing is saved)
   const previewTheme = useCallback((newTheme: AppTheme) => {

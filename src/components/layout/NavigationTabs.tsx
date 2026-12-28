@@ -62,7 +62,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     void checkProposalAccess();
   }, [checkProposalAccess]);
-  useLivePolling(() => checkProposalAccess(), 60000, Boolean(currentUser));
+  useLivePolling(() => checkProposalAccess(), 5 * 60000, Boolean(currentUser));
 
   // Exam Leave: switched on by Admin for exam time; Admin always sees it
   const [examLeaveOn, setExamLeaveOn] = useState<boolean | null>(null);
@@ -74,7 +74,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     void checkExamLeave();
   }, [checkExamLeave]);
-  useLivePolling(() => checkExamLeave(), 60000, Boolean(currentUser));
+  useLivePolling(() => checkExamLeave(), 5 * 60000, Boolean(currentUser));
   // Switched off while someone is on the tab: send them home
   useEffect(() => {
     if (examLeaveOn === false && activeTab === 'exam-leave') onSelectTab('own');
@@ -94,7 +94,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     void checkInvoiceAccess();
   }, [checkInvoiceAccess]);
-  useLivePolling(() => checkInvoiceAccess(), 60000, Boolean(currentUser));
+  useLivePolling(() => checkInvoiceAccess(), 5 * 60000, Boolean(currentUser));
 
   // Tender Agent: Admin plus the people the Admin chose
   const [tenderAccess, setTenderAccess] = useState(false);
@@ -110,7 +110,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     void checkTenderAccess();
   }, [checkTenderAccess]);
-  useLivePolling(() => checkTenderAccess(), 60000, Boolean(currentUser));
+  useLivePolling(() => checkTenderAccess(), 5 * 60000, Boolean(currentUser));
 
   // Manpower is for Assistant Director and above, plus anyone the Admin added
   const [manpowerGranted, setManpowerGranted] = useState(false);
@@ -126,7 +126,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     void checkManpowerAccess();
   }, [checkManpowerAccess]);
-  useLivePolling(() => checkManpowerAccess(), 60000, Boolean(currentUser));
+  useLivePolling(() => checkManpowerAccess(), 5 * 60000, Boolean(currentUser));
 
   // The ALL / ADMIN / Individual choice Admin saved for each tab (none saved = the old rules above)
   const [mine, setMine] = useState<MyTabAccess | null>(null);
@@ -137,7 +137,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     void checkMine();
   }, [checkMine]);
-  useLivePolling(() => checkMine(), 60000, Boolean(currentUser));
+  useLivePolling(() => checkMine(), 5 * 60000, Boolean(currentUser));
 
   const choice = (key: TabAccessKey) => savedChoice(mine, key, isAdminUser);
   // Admin took a tab away while someone is on it: send them home

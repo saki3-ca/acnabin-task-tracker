@@ -12,10 +12,12 @@ export function useLivePolling(callback: () => Promise<unknown> | void, interval
   useEffect(() => {
     if (!enabled) return;
     let running = false;
+    let lastRun = 0;
 
     const tick = async () => {
       if (running || document.visibilityState !== 'visible') return;
       running = true;
+      lastRun = Date.now();
       try {
         await latest.current();
       } catch {
@@ -27,7 +29,8 @@ export function useLivePolling(callback: () => Promise<unknown> | void, interval
 
     const timer = setInterval(tick, intervalMs);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void tick();
+      // Switching windows back and forth shouldn't re-download everything each time
+      if (document.visibilityState === 'visible' && Date.now() - lastRun > Math.min(intervalMs, 30000)) void tick();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);

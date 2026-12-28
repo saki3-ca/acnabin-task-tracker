@@ -6,6 +6,15 @@ export const taskService = {
     return api.callBackend('getMyTasks', { userId });
   },
 
+  /** Cheap change marker for the tasks table, or null when it can't be read (then just reload). */
+  async getTasksVersion(): Promise<string | null> {
+    try {
+      return await api.callBackend<string | null>('getTasksVersion');
+    } catch {
+      return null;
+    }
+  },
+
   async getTeamTasks(userId?: string, filters: TaskFilter = {}): Promise<Task[]> {
     return api.callBackend('getTeamTasks', { userId, filters });
   },

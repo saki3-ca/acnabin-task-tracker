@@ -68,7 +68,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Keep notifications and requests up to date without a manual refresh
   useLivePolling(
     () => Promise.all([refreshNotifications(), refreshRequests()]),
-    10000,
+    30000,
     Boolean(currentUser)
   );
 
