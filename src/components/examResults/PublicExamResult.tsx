@@ -71,9 +71,8 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
     <div className="auth-shell">
       <div className="auth-card">
         <div className="auth-card-header">
-          <div className="brand-logo-badge" style={{ width: 56, height: 56, fontSize: 20, margin: '0 auto 12px' }}>{BRAND.initials}</div>
-          <h2 className="auth-card-title">{BRAND.name}</h2>
-          <p className="auth-card-subtitle">{title || 'Exam Result'}</p>
+          <img src="/acnabin-logo.png" alt={BRAND.name} style={{ display: 'block', height: 52, width: 'auto', maxWidth: 230, objectFit: 'contain', margin: '0 auto 14px' }} />
+          <h2 className="auth-card-title">{title || 'Exam Result'}</h2>
         </div>
         {body}
       </div>
