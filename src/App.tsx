@@ -29,6 +29,7 @@ import { CompletedTasksModal } from './components/tasks/CompletedTasksModal';
 import { ManpowerView } from './components/manpower/ManpowerView';
 import { MonthlyCostView } from './components/monthlyCost/MonthlyCostView';
 import { PublicCostForm } from './components/monthlyCost/PublicCostForm';
+import { PublicExamResult } from './components/examResults/PublicExamResult';
 import { TenderAgentView } from './components/tenders/TenderAgentView';
 import { InvoiceTracker } from './components/invoices/InvoiceTracker';
 import { ProposalTracker } from './components/proposals/ProposalTracker';
@@ -51,6 +52,9 @@ const MainApp: React.FC = () => {
   // short links look like /cost/K7M2QX9P; the older long ones are ?cost_link=...
   const [costLinkToken] = useState<string | null>(() =>
     window.location.pathname.match(/^\/cost\/([A-Za-z0-9-]{4,64})\/?$/)?.[1] ?? new URLSearchParams(window.location.search).get('cost_link'));
+  // exam result links for applicants: /result/CODE (no login)
+  const [examResultCode] = useState<string | null>(() =>
+    window.location.pathname.match(/^\/result\/([A-Za-z0-9-]{4,32})\/?$/)?.[1] ?? null);
 
   const finishPasswordReset = (message: string) => {
     const url = new URL(window.location.href);
@@ -132,6 +136,9 @@ const MainApp: React.FC = () => {
   // Monthly Cost links for staff who left land here as /cost/CODE or ?cost_link=... (no login needed)
   if (costLinkToken) {
     return <PublicCostForm token={costLinkToken} />;
+  }
+  if (examResultCode) {
+    return <PublicExamResult code={examResultCode} />;
   }
 
   if (authLoading) {

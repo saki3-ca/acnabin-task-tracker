@@ -1,3 +1,6 @@
 {
-  "rewrites": [{ "source": "/cost/:code", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/cost/:code", "destination": "/index.html" },
+    { "source": "/result/:code", "destination": "/index.html" }
+  ]
 }

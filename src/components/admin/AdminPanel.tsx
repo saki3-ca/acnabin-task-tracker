@@ -14,8 +14,9 @@ import { TaskLog } from './TaskLog';
 import { LeaverApprovals } from '../monthlyCost/LeaverApprovals';
 import { UserAnalyticsDashboard } from './UserAnalyticsDashboard';
 import { AppThemeSettings } from './AppThemeSettings';
+import { ExamResultsAdmin } from '../examResults/ExamResultsAdmin';
 
-type Section = 'users' | 'analytics' | 'access' | 'managers' | 'import' | 'log' | 'monthly-cost' | 'theme';
+type Section = 'users' | 'analytics' | 'access' | 'managers' | 'import' | 'log' | 'monthly-cost' | 'exam-results' | 'theme';
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'users', label: 'Users & Roles' },
   { key: 'analytics', label: 'User Analytics' },
@@ -24,6 +25,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: 'import', label: 'Staff Import' },
   { key: 'log', label: 'Task Log' },
   { key: 'monthly-cost', label: 'Monthly Cost Approvals' },
+  { key: 'exam-results', label: 'Exam Results' },
   { key: 'theme', label: 'App Theme' }
 ];
 export const AdminPanel: React.FC = () => {
@@ -264,6 +266,8 @@ export const AdminPanel: React.FC = () => {
       {section === 'analytics' && <UserAnalyticsDashboard />}
 
       {section === 'theme' && <AppThemeSettings />}
+
+      {section === 'exam-results' && <ExamResultsAdmin />}
 
       {section === 'managers' && (
         <>

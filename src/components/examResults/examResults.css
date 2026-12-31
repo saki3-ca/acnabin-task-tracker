@@ -1,0 +1,43 @@
+/* Exam Results: the public /result/CODE page and Admin Panel > Exam Results */
+.er-page { max-width: 860px; margin: 0 auto; padding: 28px 16px 60px; display: flex; flex-direction: column; gap: 16px; }
+.er-head { display: flex; align-items: center; gap: 12px; }
+.er-head > div { border-left: 1px solid var(--line); padding-left: 14px; }
+.er-head h1 { margin: 0; font-size: 22px; color: var(--ink); font-family: 'Playfair Display', serif; }
+.er-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.er-logo { display: block; height: 48px; width: auto; max-width: 220px; object-fit: contain; }
+.er-form { max-width: 520px; width: 100%; align-self: center; }
+.er-form-body { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.er-muted { margin: 0; font-size: 12.5px; color: var(--ink-soft); }
+.er-submit { align-self: stretch; justify-content: center; display: inline-flex; align-items: center; gap: 6px; }
+.er-table td { font-size: 14px; }
+.er-pos { font-weight: 800; color: var(--maroon); font-size: 16px; }
+.er-of { font-size: 12px; color: var(--ink-soft); }
+.er-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+
+/* phones: the one-row result as a card */
+.er-card { display: none; margin: 0; }
+.er-card > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
+.er-card > div:last-child { border-bottom: 0; }
+.er-card dt { font-weight: 700; color: var(--ink-soft); }
+.er-card dd { margin: 0; text-align: right; color: var(--ink); }
+@media (max-width: 640px) {
+  .er-page { padding: 16px 12px 40px; }
+  .er-head h1 { font-size: 19px; }
+  .er-logo { height: 36px; max-width: 150px; }
+  .er-table-wrap { display: none; }
+  .er-card { display: block; }
+}
+
+/* Admin */
+.er-admin { display: flex; flex-direction: column; gap: 16px; }
+.er-admin-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+.er-paste { width: 100%; min-height: 140px; font-family: monospace; font-size: 12px; }
+.er-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
+.er-link-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.er-link-row input { flex: 1; min-width: 220px; font-family: monospace; font-size: 12px; }
+.er-chip { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.er-chip.ok { background: var(--status-completed-bg); color: var(--status-completed-text); }
+.er-chip.off { background: var(--line-soft); color: var(--ink-muted); }
+.er-set { border-top: 1px solid var(--line-soft); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.er-set:first-child { border-top: 0; padding-top: 0; }
+.er-warn { color: #B45309; font-size: 12px; }
