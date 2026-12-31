@@ -117,7 +117,7 @@ const xlsxToTable = async (file: File): Promise<string[][]> => {
 /**
  * Admin Panel -> Exam Results.
  * Paste or upload the result list, get one link for all candidates. Every candidate gets a Result ID;
- * with their name and that ID they see only their own row.
+ * with that ID they see only their own row.
  */
 export const ExamResultsAdmin: React.FC = () => {
   const [sets, setSets] = useState<ExamResultSet[]>([]);
@@ -220,7 +220,7 @@ export const ExamResultsAdmin: React.FC = () => {
           <p className="er-muted">
             Copy the result rows from Excel and paste them below, or upload the .xlsx file. Columns: <strong>Name, Marks, Position</strong>
             {' '}(a header row is fine; University, CGPA and Result ID columns are optional). If Position is empty for everyone, it is worked out
-            from Marks. Every candidate gets a Result ID. Send each one the link and their ID; with their name and ID they see only their own row.
+            from Marks. Every candidate gets a Result ID. Send each one the link and their ID; with that ID they see only their own row.
             Replacing the list keeps each name's ID.
           </p>
           <div className="er-row">

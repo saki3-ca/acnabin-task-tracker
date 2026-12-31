@@ -4,7 +4,7 @@
 -- Admin Panel > Exam Results: Admin pastes or uploads the result list
 -- (Name, Marks, Position; University and CGPA are optional) and gets one link,
 -- /result/CODE. Every candidate gets their own Result ID (e.g. ACN-K7M2QX),
--- sent to them by email. On the link they type their name and Result ID and
+-- sent to them by email. On the link they type their Result ID and
 -- see ONLY their own row. The list itself never leaves the database.
 --
 -- Needs: public.users, public.user_sessions and _monthly_cost_admin()
@@ -314,7 +314,7 @@ $$;
 REVOKE ALL ON FUNCTION public.app_exam_result_info(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_exam_result_info(TEXT) TO anon, authenticated;
 
--- Name + Result ID -> that one row.
+-- Result ID (name optional; the page sends only the ID) -> that one row.
 -- Answers { state: FOUND, result, total } or { state: NOT_FOUND | INVALID | CLOSED | BUSY }.
 CREATE OR REPLACE FUNCTION public.app_exam_result_check(p_code TEXT, p_name TEXT, p_access_id TEXT)
 RETURNS JSONB
@@ -338,7 +338,7 @@ BEGIN
   WHERE x.set_id = s.id
     AND length(public._exam_id_norm(p_access_id)) >= 4
     AND public._exam_id_norm(x.access_id) = public._exam_id_norm(p_access_id)
-    AND public._exam_norm(x.name) = public._exam_norm(p_name)
+    AND (btrim(COALESCE(p_name, '')) = '' OR public._exam_norm(x.name) = public._exam_norm(p_name))
   LIMIT 1;
 
   IF NOT FOUND THEN

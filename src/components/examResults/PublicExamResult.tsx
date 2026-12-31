@@ -7,8 +7,7 @@ import './examResults.css';
 
 /**
  * The page the exam result link opens (/result/CODE). No login.
- * The candidate types their name and the Result ID from their email; the server answers
- * with that one row only when both match. The full list never reaches the browser.
+ * The candidate types the Result ID from their email; the server answers with that one row. The full list never reaches the browser.
  */
 type Info =
   | { state: 'LOADING' }
@@ -29,7 +28,6 @@ const cgpaText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
 
 export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
   const [info, setInfo] = useState<Info>({ state: 'LOADING' });
-  const [name, setName] = useState('');
   const [accessId, setAccessId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,18 +44,17 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
 
   const check = async (ev?: React.FormEvent) => {
     ev?.preventDefault();
-    if (name.trim().length < 2) return setError('Please enter your full name.');
     if (accessId.replace(/[^A-Za-z0-9]/g, '').length < 4) return setError('Please enter the Result ID from your email, for example ACN-K7M2QX.');
     setError(null);
     setBusy(true);
     try {
       const { data, error: e } = await supabase.rpc('app_exam_result_check', {
-        p_code: code, p_name: name.trim(), p_access_id: accessId.trim()
+        p_code: code, p_name: '', p_access_id: accessId.trim()
       });
       if (e || !data) throw e || new Error('no answer');
       const d = data as { state: string; result?: ExamResultRow; total?: number };
       if (d.state === 'FOUND' && d.result) setFound({ result: d.result, total: Number(d.total) || 0 });
-      else if (d.state === 'NOT_FOUND') setError('No result matches this name and Result ID. Please type your name as it appears in the email and copy the Result ID exactly.');
+      else if (d.state === 'NOT_FOUND') setError('No result matches this Result ID. Please copy it exactly as it is in your email, for example ACN-K7M2QX.');
       else if (d.state === 'BUSY') setError('Too many tries right now. Please wait a few minutes and try again.');
       else setInfo(d.state === 'CLOSED' ? { state: 'CLOSED', title: info.state === 'OPEN' ? info.title : '' } : { state: 'INVALID' });
     } catch {
@@ -134,7 +131,7 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
             </table>
           </div>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm er-back" onClick={() => { setFound(null); setName(''); setAccessId(''); }}>
+        <button type="button" className="btn btn-secondary btn-sm er-back" onClick={() => { setFound(null); setAccessId(''); }}>
           <ArrowLeft size={14} /> Check another result
         </button>
       </div>
@@ -149,11 +146,7 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
           <span>VIEW YOUR RESULT</span>
         </div>
         <div className="er-form-body">
-          <p className="er-muted">Enter your name and the Result ID sent to you by email. Only your own result is shown.</p>
-          <div className="form-field">
-            <label htmlFor="er-name">Full name *</label>
-            <input id="er-name" className="form-input" value={name} maxLength={150} autoComplete="name" onChange={e => setName(e.target.value)} />
-          </div>
+          <p className="er-muted">Enter the Result ID sent to you by email. Only your own result is shown.</p>
           <div className="form-field">
             <label htmlFor="er-id">Result ID *</label>
             <input id="er-id" className="form-input" placeholder="e.g. ACN-K7M2QX" value={accessId} maxLength={24} autoCapitalize="characters"
