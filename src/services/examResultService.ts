@@ -3,8 +3,10 @@ import { supabase } from '../lib/supabase';
 /** One applicant's row. */
 export interface ExamResultRow {
   name: string;
-  university: string;
-  cgpa: number | string;
+  /** the candidate's Result ID (e.g. ACN-K7M2QX); made by the server when empty */
+  accessId?: string | null;
+  university?: string | null;
+  cgpa?: number | string | null;
   marks: number | string | null;
   position: number | string | null;
   views?: number;
@@ -63,7 +65,7 @@ export const examResultService = {
     const res = (data || {}) as { id?: string; code?: string; error?: string };
     if (res.error === 'NO_ACCESS') throw new Error('Only Admin can do this, or your login has expired.');
     if (res.error === 'NOT_FOUND') throw new Error('That result list was deleted. Please reload.');
-    if (res.error || !res.id || !res.code) throw new Error('Please check the title and every row: a name, a university and a CGPA between 0 and 5.');
+    if (res.error || !res.id || !res.code) throw new Error('Please check the title and every row: each needs a name, and Result IDs must not repeat.');
     return { id: res.id, code: res.code };
   },
 

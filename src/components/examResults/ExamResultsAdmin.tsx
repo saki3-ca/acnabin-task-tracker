@@ -1,27 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Eye, FileUp, GraduationCap, Link2, Lock, RefreshCw, Trash2, Unlock } from 'lucide-react';
+import { Check, Copy, Download, Eye, FileUp, GraduationCap, Link2, Lock, RefreshCw, Trash2, Unlock } from 'lucide-react';
 import { examResultLinkUrl, examResultService, ExamResultRow, ExamResultSet } from '../../services/examResultService';
 import './examResults.css';
 
 const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
-/** Which column is which, from a header row (or the default order Name, University, CGPA, Marks, Position). */
+/** Which column is which, from a header row (or the default order Name, Marks, Position). */
 const COLS: { key: keyof ExamResultRow; test: RegExp }[] = [
-  { key: 'name', test: /name/i },
+  { key: 'name', test: /name|candidate|applicant/i },
+  { key: 'accessId', test: /^\s*(result\s*)?id\s*$|result\s*id|access/i },
   { key: 'university', test: /univ|institut|college/i },
   { key: 'cgpa', test: /cgpa|gpa|grade/i },
   { key: 'marks', test: /mark|score|total/i },
-  { key: 'position', test: /pos|rank|merit|serial/i }
+  { key: 'position', test: /pos|rank|merit/i }
 ];
 
 /** Rows copied from Excel (tab-separated) or a CSV, or read from an .xlsx, into result rows. */
 const parseResultRows = (table: string[][]): { rows: ExamResultRow[]; problems: string[] } => {
   const lines = table.map(r => r.map(c => String(c ?? '').trim())).filter(r => r.some(c => c !== ''));
   if (!lines.length) return { rows: [], problems: [] };
-  let idx: Record<string, number> = { name: 0, university: 1, cgpa: 2, marks: 3, position: 4 };
+  let idx: Record<string, number> = { name: 0, marks: 1, position: 2 };
   let body = lines;
   const head = lines[0];
-  if (head.some(c => /name/i.test(c)) && !head.some(c => /^\d+(\.\d+)?$/.test(c))) {
+  const hasHeader = head.some(c => COLS[0].test.test(c)) && !head.some(c => /^\d+(\.\d+)?$/.test(c));
+  if (hasHeader) {
     idx = {};
     for (const col of COLS) {
       const i = head.findIndex((c, j) => col.test.test(c) && !Object.values(idx).includes(j));
@@ -30,37 +32,65 @@ const parseResultRows = (table: string[][]): { rows: ExamResultRow[]; problems: 
     body = lines.slice(1);
   }
   const problems: string[] = [];
-  if (idx.name === undefined || idx.university === undefined || idx.cgpa === undefined) {
-    problems.push('Could not find the Name, University and CGPA columns. Use the headers Name, University, CGPA, Marks, Position.');
+  if (idx.name === undefined) {
+    problems.push('Could not find the Name column. Use the headers Name (or Candidate), Marks, Position.');
     return { rows: [], problems };
   }
   const get = (r: string[], k: string) => (idx[k] === undefined ? '' : (r[idx[k]] ?? '').trim());
   const rows: ExamResultRow[] = [];
   body.forEach((r, n) => {
-    const line = n + (body === lines ? 1 : 2);
+    const line = n + (hasHeader ? 2 : 1);
     const row: ExamResultRow = {
       name: get(r, 'name').replace(/\s+/g, ' '),
-      university: get(r, 'university').replace(/\s+/g, ' '),
-      cgpa: get(r, 'cgpa'),
+      accessId: get(r, 'accessId').toUpperCase() || null,
+      university: get(r, 'university').replace(/\s+/g, ' ') || null,
+      cgpa: get(r, 'cgpa') || null,
       marks: get(r, 'marks').replace(/,/g, '') || null,
       position: get(r, 'position').replace(/(st|nd|rd|th)$/i, '') || null
     };
     const g = Number(row.cgpa);
     if (row.name.length < 2) problems.push(`Row ${line}: name is missing.`);
-    else if (!row.university) problems.push(`Row ${line} (${row.name}): university is missing.`);
-    else if (row.cgpa === '' || !Number.isFinite(g) || g < 0 || g > 5) problems.push(`Row ${line} (${row.name}): CGPA "${row.cgpa}" is not a number from 0 to 5.`);
+    else if (row.cgpa !== null && (!Number.isFinite(g) || g < 0 || g > 5)) problems.push(`Row ${line} (${row.name}): CGPA "${row.cgpa}" is not a number from 0 to 5.`);
     else if (row.marks !== null && !Number.isFinite(Number(row.marks))) problems.push(`Row ${line} (${row.name}): Marks "${row.marks}" is not a number.`);
     else if (row.position !== null && !/^\d+$/.test(String(row.position))) problems.push(`Row ${line} (${row.name}): Position "${row.position}" is not a whole number.`);
+    else if (row.accessId && row.accessId.replace(/[^A-Z0-9]/g, '').length < 4) problems.push(`Row ${line} (${row.name}): Result ID "${row.accessId}" is too short.`);
     else rows.push(row);
   });
-  // two applicants who would type the same name, university and CGPA
-  const seen = new Map<string, string>();
+  const seen = new Set<string>();
   for (const r of rows) {
-    const k = `${r.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${r.university.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${Number(r.cgpa).toFixed(2)}`;
-    if (seen.has(k)) problems.push(`${r.name}: two rows have the same name, university and CGPA, so only one of them could see a result.`);
-    seen.set(k, r.name);
+    if (!r.accessId) continue;
+    const k = r.accessId.replace(/[^A-Z0-9]/g, '');
+    if (seen.has(k)) problems.push(`Result ID ${r.accessId} is used twice.`);
+    seen.add(k);
   }
   return { rows, problems };
+};
+
+/** Excel list of every candidate's Result ID, for the result emails. */
+const downloadIdList = async (set: ExamResultSet, rows: ExamResultRow[]) => {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Result IDs');
+  ws.columns = [
+    { header: 'Name', key: 'name', width: 30 },
+    { header: 'Result ID', key: 'id', width: 14 },
+    { header: 'Marks', key: 'marks', width: 10 },
+    { header: 'Position', key: 'pos', width: 10 },
+    { header: 'Email', key: 'email', width: 30 },
+    { header: 'Result link', key: 'link', width: 42 }
+  ];
+  const link = examResultLinkUrl(set.code);
+  rows.forEach(r => ws.addRow({ name: r.name, id: r.accessId || '', marks: r.marks === null ? '' : Number(r.marks), pos: r.position === null ? '' : Number(r.position), email: '', link }));
+  const h = ws.getRow(1);
+  h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  h.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } }; });
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${set.title.replace(/[^\w -]+/g, '').trim() || 'Exam'} - Result IDs.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
 
 const textToTable = (text: string): string[][] =>
@@ -86,8 +116,8 @@ const xlsxToTable = async (file: File): Promise<string[][]> => {
 
 /**
  * Admin Panel -> Exam Results.
- * Paste or upload the result list, get one link for all applicants. Each applicant sees only their own row
- * after typing their name, university and CGPA.
+ * Paste or upload the result list, get one link for all candidates. Every candidate gets a Result ID;
+ * with their name and that ID they see only their own row.
  */
 export const ExamResultsAdmin: React.FC = () => {
   const [sets, setSets] = useState<ExamResultSet[]>([]);
@@ -142,14 +172,13 @@ export const ExamResultsAdmin: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await examResultService.save(editing?.id ?? null, title.trim(), parsed.rows);
-      setNotice(editing ? `Saved ${parsed.rows.length} results. The link is unchanged.` : `Saved ${parsed.rows.length} results. Copy the link below and send it to the applicants.`);
+      await examResultService.save(editing?.id ?? null, title.trim(), parsed.rows);
+      setNotice(editing ? `Saved ${parsed.rows.length} results. The link is unchanged.` : `Saved ${parsed.rows.length} results. Use "ID list" below to get every candidate's Result ID for the emails.`);
       setCopied(null);
       setPaste('');
       setEditing(null);
       setTitle('');
       await load();
-      if (!editing) void copyLink(res.code, false);
     } catch (e: any) {
       setError(e?.message || 'Could not save the results.');
     } finally {
@@ -171,6 +200,10 @@ export const ExamResultsAdmin: React.FC = () => {
     try { await examResultService.remove(s.id); if (viewing?.set.id === s.id) setViewing(null); await load(); } catch (e: any) { setError(e?.message || 'Could not delete.'); }
   };
 
+  const downloadIds = async (s: ExamResultSet) => {
+    try { await downloadIdList(s, await examResultService.rows(s.id)); } catch (e: any) { setError(e?.message || 'Could not make the list.'); }
+  };
+
   const view = async (s: ExamResultSet) => {
     if (viewing?.set.id === s.id) return setViewing(null);
     try { setViewing({ set: s, rows: await examResultService.rows(s.id) }); } catch (e: any) { setError(e?.message || 'Could not load the results.'); }
@@ -185,9 +218,10 @@ export const ExamResultsAdmin: React.FC = () => {
         </div>
         <div className="er-admin-body">
           <p className="er-muted">
-            Copy the result rows from Excel and paste them below, or upload the .xlsx file. Columns: <strong>Name, University, CGPA, Marks, Position</strong>
-            {' '}(a header row is fine). If Position is empty for everyone, it is worked out from Marks. You get one link for all applicants; each one
-            types their name, picks their university and types their CGPA, and sees only their own row.
+            Copy the result rows from Excel and paste them below, or upload the .xlsx file. Columns: <strong>Name, Marks, Position</strong>
+            {' '}(a header row is fine; University, CGPA and Result ID columns are optional). If Position is empty for everyone, it is worked out
+            from Marks. Every candidate gets a Result ID. Send each one the link and their ID; with their name and ID they see only their own row.
+            Replacing the list keeps each name's ID.
           </p>
           <div className="er-row">
             <div className="form-field" style={{ flex: 1, minWidth: 240 }}>
@@ -200,7 +234,7 @@ export const ExamResultsAdmin: React.FC = () => {
             </label>
           </div>
           <textarea className="form-input er-paste" value={paste} onChange={e => setPaste(e.target.value)}
-            placeholder={'Name\tUniversity\tCGPA\tMarks\tPosition\nRahim Uddin\tUniversity of Dhaka\t3.65\t78\t1'} aria-label="Result rows" />
+            placeholder={'Candidate\tMarks\nRahim Uddin\t55.0'} aria-label="Result rows" />
 
           {paste.trim() && (
             <div className="er-row">
@@ -218,10 +252,10 @@ export const ExamResultsAdmin: React.FC = () => {
           {parsed.rows.length > 0 && !parsed.problems.length && (
             <div className="table-responsive" style={{ maxHeight: 260, overflow: 'auto' }}>
               <table className="data-table maroon-table">
-                <thead><tr><th style={{ textAlign: 'left' }}>Name</th><th style={{ textAlign: 'left' }}>University</th><th>CGPA</th><th>Marks</th><th>Position</th></tr></thead>
+                <thead><tr><th style={{ textAlign: 'left' }}>Name</th><th style={{ textAlign: 'left' }}>Result ID</th><th>Marks</th><th>Position</th></tr></thead>
                 <tbody>
                   {parsed.rows.slice(0, 50).map((r, i) => (
-                    <tr key={i}><td>{r.name}</td><td>{r.university}</td><td style={{ textAlign: 'center' }}>{Number(r.cgpa).toFixed(2)}</td><td style={{ textAlign: 'center' }}>{r.marks ?? '—'}</td><td style={{ textAlign: 'center' }}>{r.position ?? '—'}</td></tr>
+                    <tr key={i}><td>{r.name}</td><td style={{ fontFamily: 'monospace' }}>{r.accessId || <span className="er-muted">made on save</span>}</td><td style={{ textAlign: 'center' }}>{r.marks ?? '—'}</td><td style={{ textAlign: 'center' }}>{r.position ?? 'from Marks'}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -254,7 +288,7 @@ export const ExamResultsAdmin: React.FC = () => {
               <div className="er-row">
                 <span className={`er-chip ${s.open ? 'ok' : 'off'}`}>{s.open ? 'Open' : 'Closed'}</span>
                 <strong>{s.title}</strong>
-                <span className="er-muted">{s.rows} applicants · {s.viewed} have looked · made {fmtDate(s.createdAt)}</span>
+                <span className="er-muted">{s.rows} candidates · {s.viewed} have looked · made {fmtDate(s.createdAt)}</span>
               </div>
               <div className="er-link-row">
                 <input className="form-input" readOnly value={examResultLinkUrl(s.code)} onFocus={e => e.currentTarget.select()} aria-label="Link" />
@@ -262,6 +296,7 @@ export const ExamResultsAdmin: React.FC = () => {
                   {copied === s.code ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => void view(s)}><Eye size={13} /> {viewing?.set.id === s.id ? 'Hide' : 'Results'}</button>
+                <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => void downloadIds(s)}><Download size={13} /> ID list</button>
                 <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => startEdit(s)}><RefreshCw size={13} /> Replace</button>
                 <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => void toggleOpen(s)}>{s.open ? <><Lock size={13} /> Close</> : <><Unlock size={13} /> Open</>}</button>
                 <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#B91C1C' }} onClick={() => void remove(s)}><Trash2 size={13} /> Delete</button>
@@ -269,12 +304,12 @@ export const ExamResultsAdmin: React.FC = () => {
               {viewing?.set.id === s.id && (
                 <div className="table-responsive" style={{ maxHeight: 360, overflow: 'auto' }}>
                   <table className="data-table maroon-table">
-                    <thead><tr><th style={{ textAlign: 'left' }}>Name</th><th style={{ textAlign: 'left' }}>University</th><th>CGPA</th><th>Marks</th><th>Position</th><th>Looked</th></tr></thead>
+                    <thead><tr><th style={{ textAlign: 'left' }}>Name</th><th style={{ textAlign: 'left' }}>Result ID</th><th>Marks</th><th>Position</th><th>Looked</th></tr></thead>
                     <tbody>
                       {viewing.rows.map((r, i) => (
                         <tr key={i}>
-                          <td>{r.name}</td><td>{r.university}</td>
-                          <td style={{ textAlign: 'center' }}>{Number(r.cgpa).toFixed(2)}</td>
+                          <td>{r.name}{r.university ? <div className="er-muted">{r.university}{r.cgpa != null ? ` · CGPA ${Number(r.cgpa).toFixed(2)}` : ''}</div> : null}</td>
+                          <td style={{ fontFamily: 'monospace' }}>{r.accessId || '—'}</td>
                           <td style={{ textAlign: 'center' }}>{r.marks ?? '—'}</td>
                           <td style={{ textAlign: 'center' }}>{r.position ?? '—'}</td>
                           <td style={{ textAlign: 'center' }} title={r.lastViewed ? `Last ${fmtDate(r.lastViewed)}` : ''}>{r.views ? `${r.views}×` : '—'}</td>

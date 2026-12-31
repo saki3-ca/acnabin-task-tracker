@@ -2,11 +2,10 @@
 -- Exam Results link for applicants (run once in the Supabase SQL editor)
 --
 -- Admin Panel > Exam Results: Admin pastes or uploads the result list
--- (Name, University, CGPA, Marks, Position) and gets one link, /result/CODE.
--- An applicant opens the link, types their name, picks their university and
--- types their CGPA. If all three match a row, they see ONLY that row.
--- The list itself never leaves the database: the page can only ask
--- "is there a row with exactly these details?".
+-- (Name, Marks, Position; University and CGPA are optional) and gets one link,
+-- /result/CODE. Every candidate gets their own Result ID (e.g. ACN-K7M2QX),
+-- sent to them by email. On the link they type their name and Result ID and
+-- see ONLY their own row. The list itself never leaves the database.
 --
 -- Needs: public.users, public.user_sessions and _monthly_cost_admin()
 -- (from supabase_monthly_cost.sql, already run). Safe to run again.
@@ -30,14 +29,21 @@ CREATE TABLE IF NOT EXISTS public.exam_results (
   id          BIGSERIAL PRIMARY KEY,
   set_id      UUID NOT NULL REFERENCES public.exam_result_sets(id) ON DELETE CASCADE,
   name        TEXT NOT NULL,
-  university  TEXT NOT NULL,
-  cgpa        NUMERIC(4,2) NOT NULL,
+  access_id   TEXT,                          -- the candidate's Result ID, e.g. ACN-K7M2QX
+  university  TEXT,
+  cgpa        NUMERIC(4,2),
   marks       NUMERIC(7,2),
   position    INT,
   views       INT NOT NULL DEFAULT 0,
   last_viewed TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS exam_results_set_idx ON public.exam_results(set_id);
+-- in case the first version of this file was run: University and CGPA become optional, Result ID added
+ALTER TABLE public.exam_results ADD COLUMN IF NOT EXISTS access_id TEXT;
+ALTER TABLE public.exam_results ALTER COLUMN university DROP NOT NULL;
+ALTER TABLE public.exam_results ALTER COLUMN cgpa DROP NOT NULL;
+DROP FUNCTION IF EXISTS public.app_exam_result_check(TEXT, TEXT, TEXT, TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS exam_results_access_idx ON public.exam_results(set_id, access_id);
 REVOKE ALL ON public.exam_results FROM anon, authenticated;
 ALTER TABLE public.exam_results ENABLE ROW LEVEL SECURITY;
 
@@ -67,6 +73,33 @@ RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
 $$;
 REVOKE ALL ON FUNCTION public._exam_code(TEXT) FROM PUBLIC, anon, authenticated;
 
+-- "acn k7m2qx" and "ACN-K7M2QX" are the same Result ID
+CREATE OR REPLACE FUNCTION public._exam_id_norm(p TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+  SELECT upper(regexp_replace(COALESCE(p, ''), '[^A-Za-z0-9]', '', 'g'));
+$$;
+REVOKE ALL ON FUNCTION public._exam_id_norm(TEXT) FROM PUBLIC, anon, authenticated;
+
+-- a new Result ID: ACN- and 6 characters with no look-alikes (no 0/O, 1/I/L); 31^6 = about 890 million
+CREATE OR REPLACE FUNCTION public._exam_new_id()
+RETURNS TEXT
+LANGUAGE plpgsql VOLATILE
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v TEXT;
+  v_abc CONSTANT TEXT := '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+BEGIN
+  LOOP
+    SELECT string_agg(substr(v_abc, (get_byte(b.r, i) % 31) + 1, 1), '' ORDER BY i) INTO v
+    FROM (SELECT gen_random_bytes(32) AS r) b, generate_series(0, 31) i
+    WHERE get_byte(b.r, i) < 248;
+    IF length(v) >= 6 THEN RETURN 'ACN-' || left(v, 6); END IF;
+  END LOOP;
+END;
+$$;
+REVOKE ALL ON FUNCTION public._exam_new_id() FROM PUBLIC, anon, authenticated;
+
 -- rows from the Admin screen -> clean rows; NULL if any row is bad
 CREATE OR REPLACE FUNCTION public._exam_clean_rows(p_rows JSONB)
 RETURNS JSONB
@@ -75,26 +108,30 @@ AS $$
 DECLARE
   r JSONB;
   v_out JSONB := '[]'::jsonb;
-  v_name TEXT; v_uni TEXT; v_cgpa NUMERIC; v_marks NUMERIC; v_pos INT;
+  v_name TEXT; v_uni TEXT; v_cgpa NUMERIC; v_marks NUMERIC; v_pos INT; v_id TEXT;
+  v_ids TEXT[] := '{}';
 BEGIN
   IF p_rows IS NULL OR jsonb_typeof(p_rows) <> 'array' OR jsonb_array_length(p_rows) NOT BETWEEN 1 AND 2000 THEN RETURN NULL; END IF;
   FOR r IN SELECT * FROM jsonb_array_elements(p_rows) LOOP
     v_name := btrim(regexp_replace(COALESCE(r->>'name', ''), '\s+', ' ', 'g'));
-    v_uni  := btrim(regexp_replace(COALESCE(r->>'university', ''), '\s+', ' ', 'g'));
+    v_uni  := NULLIF(btrim(regexp_replace(COALESCE(r->>'university', ''), '\s+', ' ', 'g')), '');
+    v_id   := NULLIF(upper(btrim(COALESCE(r->>'accessId', ''))), '');
     BEGIN
       v_cgpa  := NULLIF(btrim(COALESCE(r->>'cgpa', '')), '')::NUMERIC;
       v_marks := NULLIF(btrim(COALESCE(r->>'marks', '')), '')::NUMERIC;
       v_pos   := NULLIF(btrim(COALESCE(r->>'position', '')), '')::INT;
     EXCEPTION WHEN others THEN RETURN NULL;
     END;
-    IF length(v_name) NOT BETWEEN 2 AND 150 OR length(v_uni) NOT BETWEEN 1 AND 200
-       OR v_cgpa IS NULL OR v_cgpa < 0 OR v_cgpa > 5
+    IF length(v_name) NOT BETWEEN 2 AND 150 OR length(COALESCE(v_uni, '')) > 200
+       OR (v_cgpa IS NOT NULL AND (v_cgpa < 0 OR v_cgpa > 5))
+       OR (v_id IS NOT NULL AND (length(public._exam_id_norm(v_id)) NOT BETWEEN 4 AND 20 OR public._exam_id_norm(v_id) = ANY(v_ids)))
        OR (v_marks IS NOT NULL AND (v_marks < 0 OR v_marks > 99999))
        OR (v_pos IS NOT NULL AND (v_pos < 1 OR v_pos > 100000)) THEN
       RETURN NULL;
     END IF;
+    IF v_id IS NOT NULL THEN v_ids := v_ids || public._exam_id_norm(v_id); END IF;
     v_out := v_out || jsonb_build_array(jsonb_build_object(
-      'name', v_name, 'university', v_uni, 'cgpa', round(v_cgpa, 2), 'marks', v_marks, 'position', v_pos));
+      'name', v_name, 'university', v_uni, 'cgpa', round(v_cgpa, 2), 'marks', v_marks, 'position', v_pos, 'accessId', v_id));
   END LOOP;
   RETURN v_out;
 END;
@@ -137,7 +174,7 @@ BEGIN
   IF (public._monthly_cost_admin(p_session)).id IS NULL THEN RETURN NULL; END IF;
   RETURN COALESCE((
     SELECT jsonb_agg(jsonb_build_object(
-      'name', r.name, 'university', r.university, 'cgpa', r.cgpa, 'marks', r.marks,
+      'name', r.name, 'accessId', r.access_id, 'university', r.university, 'cgpa', r.cgpa, 'marks', r.marks,
       'position', r.position, 'views', r.views, 'lastViewed', r.last_viewed
     ) ORDER BY r.position NULLS LAST, r.marks DESC NULLS LAST, r.name)
     FROM public.exam_results r WHERE r.set_id = p_id
@@ -148,7 +185,8 @@ REVOKE ALL ON FUNCTION public.app_exam_set_rows(TEXT, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_exam_set_rows(TEXT, UUID) TO anon, authenticated;
 
 -- Make a new list (p_id NULL) or replace the rows of an existing one (the link stays the same).
--- Empty positions are filled by Marks (highest = 1, equal marks share a position).
+-- Result IDs: a row's own ID if the sheet has one; on Replace, the ID that name already had;
+-- otherwise a new one. Empty positions are filled by Marks (highest = 1, equal marks share a position).
 -- Answers { id, code } or { error: NO_ACCESS | INVALID_INPUT | NOT_FOUND }.
 CREATE OR REPLACE FUNCTION public.app_exam_set_save(p_session TEXT, p_id UUID, p_title TEXT, p_rows JSONB)
 RETURNS JSONB
@@ -162,6 +200,9 @@ DECLARE
   v_id UUID := p_id;
   v_code TEXT;
   v_abc CONSTANT TEXT := '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  v_old JSONB := '{}'::jsonb;
+  x JSONB;
+  v_aid TEXT;
 BEGIN
   v_user := public._monthly_cost_admin(p_session);
   IF v_user.id IS NULL THEN RETURN jsonb_build_object('error', 'NO_ACCESS'); END IF;
@@ -185,12 +226,29 @@ BEGIN
   ELSE
     UPDATE public.exam_result_sets SET title = v_title, updated_at = now() WHERE id = v_id RETURNING code INTO v_code;
     IF NOT FOUND THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
+    SELECT COALESCE(jsonb_object_agg(k, a), '{}'::jsonb) INTO v_old
+    FROM (SELECT DISTINCT ON (public._exam_norm(name)) public._exam_norm(name) AS k, access_id AS a
+          FROM public.exam_results WHERE set_id = v_id AND access_id IS NOT NULL) o;
     DELETE FROM public.exam_results WHERE set_id = v_id;
   END IF;
 
-  INSERT INTO public.exam_results (set_id, name, university, cgpa, marks, position)
-  SELECT v_id, x->>'name', x->>'university', (x->>'cgpa')::NUMERIC, (x->>'marks')::NUMERIC, (x->>'position')::INT
-  FROM jsonb_array_elements(v_rows) x;
+  -- rows that bring their own ID first, so a kept or new ID never clashes with one
+  FOR x IN SELECT e FROM jsonb_array_elements(v_rows) e ORDER BY (e->>'accessId') IS NULL LOOP
+    v_aid := x->>'accessId';
+    IF v_aid IS NULL THEN
+      v_aid := v_old->>public._exam_norm(x->>'name');
+      IF v_aid IS NOT NULL AND EXISTS (SELECT 1 FROM public.exam_results WHERE set_id = v_id AND public._exam_id_norm(access_id) = public._exam_id_norm(v_aid)) THEN
+        v_aid := NULL;
+      END IF;
+      WHILE v_aid IS NULL OR EXISTS (SELECT 1 FROM public.exam_results WHERE set_id = v_id AND public._exam_id_norm(access_id) = public._exam_id_norm(v_aid)) LOOP
+        v_aid := public._exam_new_id();
+      END LOOP;
+    ELSIF EXISTS (SELECT 1 FROM public.exam_results WHERE set_id = v_id AND public._exam_id_norm(access_id) = public._exam_id_norm(v_aid)) THEN
+      RETURN jsonb_build_object('error', 'INVALID_INPUT');
+    END IF;
+    INSERT INTO public.exam_results (set_id, name, access_id, university, cgpa, marks, position)
+    VALUES (v_id, x->>'name', v_aid, x->>'university', (x->>'cgpa')::NUMERIC, (x->>'marks')::NUMERIC, (x->>'position')::INT);
+  END LOOP;
 
   -- no position given for anyone: rank by Marks
   IF NOT EXISTS (SELECT 1 FROM public.exam_results WHERE set_id = v_id AND position IS NOT NULL) THEN
@@ -238,7 +296,7 @@ GRANT EXECUTE ON FUNCTION public.app_exam_set_delete(TEXT, UUID) TO anon, authen
 -- The public page (/result/CODE), no login
 -- ----------------------------------------------------------------------------
 
--- the exam's title and its universities (for the drop-down); never names or marks
+-- the exam's title only; never names or marks
 CREATE OR REPLACE FUNCTION public.app_exam_result_info(p_code TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER
@@ -250,19 +308,15 @@ BEGIN
   SELECT * INTO s FROM public.exam_result_sets WHERE code = public._exam_code(p_code);
   IF NOT FOUND THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
   IF NOT s.is_open THEN RETURN jsonb_build_object('state', 'CLOSED', 'title', s.title); END IF;
-  RETURN jsonb_build_object(
-    'state', 'OPEN', 'title', s.title,
-    'universities', (SELECT COALESCE(jsonb_agg(u ORDER BY u), '[]'::jsonb)
-                     FROM (SELECT DISTINCT university AS u FROM public.exam_results WHERE set_id = s.id) x)
-  );
+  RETURN jsonb_build_object('state', 'OPEN', 'title', s.title);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.app_exam_result_info(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_exam_result_info(TEXT) TO anon, authenticated;
 
--- Name + university + CGPA -> that one row.
+-- Name + Result ID -> that one row.
 -- Answers { state: FOUND, result, total } or { state: NOT_FOUND | INVALID | CLOSED | BUSY }.
-CREATE OR REPLACE FUNCTION public.app_exam_result_check(p_code TEXT, p_name TEXT, p_university TEXT, p_cgpa TEXT)
+CREATE OR REPLACE FUNCTION public.app_exam_result_check(p_code TEXT, p_name TEXT, p_access_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, extensions
@@ -270,7 +324,6 @@ AS $$
 DECLARE
   s public.exam_result_sets%ROWTYPE;
   r public.exam_results%ROWTYPE;
-  v_cgpa NUMERIC;
 BEGIN
   SELECT * INTO s FROM public.exam_result_sets WHERE code = public._exam_code(p_code);
   IF NOT FOUND THEN RETURN jsonb_build_object('state', 'INVALID'); END IF;
@@ -281,16 +334,11 @@ BEGIN
     RETURN jsonb_build_object('state', 'BUSY');
   END IF;
 
-  BEGIN
-    v_cgpa := round(NULLIF(btrim(COALESCE(p_cgpa, '')), '')::NUMERIC, 2);
-  EXCEPTION WHEN others THEN v_cgpa := NULL;
-  END;
-
   SELECT * INTO r FROM public.exam_results x
   WHERE x.set_id = s.id
+    AND length(public._exam_id_norm(p_access_id)) >= 4
+    AND public._exam_id_norm(x.access_id) = public._exam_id_norm(p_access_id)
     AND public._exam_norm(x.name) = public._exam_norm(p_name)
-    AND public._exam_norm(x.university) = public._exam_norm(p_university)
-    AND x.cgpa = v_cgpa
   LIMIT 1;
 
   IF NOT FOUND THEN
@@ -303,11 +351,11 @@ BEGIN
   RETURN jsonb_build_object(
     'state', 'FOUND', 'title', s.title,
     'total', (SELECT count(*) FROM public.exam_results WHERE set_id = s.id),
-    'result', jsonb_build_object('name', r.name, 'university', r.university, 'cgpa', r.cgpa, 'marks', r.marks, 'position', r.position)
+    'result', jsonb_build_object('name', r.name, 'accessId', r.access_id, 'university', r.university, 'cgpa', r.cgpa, 'marks', r.marks, 'position', r.position)
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_exam_result_check(TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_exam_result_check(TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_exam_result_check(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_exam_result_check(TEXT, TEXT, TEXT) TO anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';

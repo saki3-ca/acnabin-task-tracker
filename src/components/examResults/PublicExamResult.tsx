@@ -7,14 +7,14 @@ import './examResults.css';
 
 /**
  * The page the exam result link opens (/result/CODE). No login.
- * The applicant types their name, picks their university and types their CGPA; the server
- * answers with that one row only when all three match. The full list never reaches the browser.
+ * The candidate types their name and the Result ID from their email; the server answers
+ * with that one row only when both match. The full list never reaches the browser.
  */
 type Info =
   | { state: 'LOADING' }
   | { state: 'INVALID' | 'ERROR' }
   | { state: 'CLOSED'; title: string }
-  | { state: 'OPEN'; title: string; universities: string[] };
+  | { state: 'OPEN'; title: string };
 
 type Found = { result: ExamResultRow; total: number };
 
@@ -30,8 +30,7 @@ const cgpaText = (v: unknown) => (v === null || v === undefined || v === '' ? 'â
 export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
   const [info, setInfo] = useState<Info>({ state: 'LOADING' });
   const [name, setName] = useState('');
-  const [university, setUniversity] = useState('');
-  const [cgpa, setCgpa] = useState('');
+  const [accessId, setAccessId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [found, setFound] = useState<Found | null>(null);
@@ -48,19 +47,17 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
   const check = async (ev?: React.FormEvent) => {
     ev?.preventDefault();
     if (name.trim().length < 2) return setError('Please enter your full name.');
-    if (!university) return setError('Please pick your university.');
-    const g = Number(cgpa);
-    if (cgpa.trim() === '' || !Number.isFinite(g) || g < 0 || g > 5) return setError('Please enter your CGPA, for example 3.45.');
+    if (accessId.replace(/[^A-Za-z0-9]/g, '').length < 4) return setError('Please enter the Result ID from your email, for example ACN-K7M2QX.');
     setError(null);
     setBusy(true);
     try {
       const { data, error: e } = await supabase.rpc('app_exam_result_check', {
-        p_code: code, p_name: name.trim(), p_university: university, p_cgpa: cgpa.trim()
+        p_code: code, p_name: name.trim(), p_access_id: accessId.trim()
       });
       if (e || !data) throw e || new Error('no answer');
       const d = data as { state: string; result?: ExamResultRow; total?: number };
       if (d.state === 'FOUND' && d.result) setFound({ result: d.result, total: Number(d.total) || 0 });
-      else if (d.state === 'NOT_FOUND') setError('No result matches these details. Please type your name as you wrote it on the exam, check your university, and enter your CGPA with two decimals (for example 3.40).');
+      else if (d.state === 'NOT_FOUND') setError('No result matches this name and Result ID. Please type your name as it appears in the email and copy the Result ID exactly.');
       else if (d.state === 'BUSY') setError('Too many tries right now. Please wait a few minutes and try again.');
       else setInfo(d.state === 'CLOSED' ? { state: 'CLOSED', title: info.state === 'OPEN' ? info.title : '' } : { state: 'INVALID' });
     } catch {
@@ -91,6 +88,8 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
 
   if (found) {
     const r = found.result;
+    const hasUni = !!r.university;
+    const hasCgpa = r.cgpa !== null && r.cgpa !== undefined && r.cgpa !== '';
     return (
       <div className="er-page">
         {head}
@@ -101,8 +100,9 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
           {/* phones: one card */}
           <dl className="er-card">
             <div><dt>Name</dt><dd style={{ fontWeight: 700 }}>{r.name}</dd></div>
-            <div><dt>University</dt><dd>{r.university}</dd></div>
-            <div><dt>CGPA</dt><dd>{cgpaText(r.cgpa)}</dd></div>
+            {r.accessId && <div><dt>Result ID</dt><dd>{r.accessId}</dd></div>}
+            {hasUni && <div><dt>University</dt><dd>{r.university}</dd></div>}
+            {hasCgpa && <div><dt>CGPA</dt><dd>{cgpaText(r.cgpa)}</dd></div>}
             <div><dt>Marks</dt><dd style={{ fontWeight: 700 }}>{num(r.marks)}</dd></div>
             <div><dt>Position</dt><dd><span className="er-pos">{num(r.position)}</span>{r.position != null && found.total > 0 && <span className="er-of"> of {found.total}</span>}</dd></div>
           </dl>
@@ -111,19 +111,21 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
               <thead>
                 <tr>
                   <th style={{ textAlign: 'left' }}>Name</th>
-                  <th style={{ textAlign: 'left' }}>University</th>
-                  <th style={{ textAlign: 'center' }}>CGPA</th>
+                  {r.accessId && <th style={{ textAlign: 'left' }}>Result ID</th>}
+                  {hasUni && <th style={{ textAlign: 'left' }}>University</th>}
+                  {hasCgpa && <th style={{ textAlign: 'center' }}>CGPA</th>}
                   <th style={{ textAlign: 'center' }}>Marks</th>
                   <th style={{ textAlign: 'center' }}>Position</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td data-label="Name" style={{ fontWeight: 700 }}>{r.name}</td>
-                  <td data-label="University">{r.university}</td>
-                  <td data-label="CGPA" style={{ textAlign: 'center' }}>{cgpaText(r.cgpa)}</td>
-                  <td data-label="Marks" style={{ textAlign: 'center', fontWeight: 700 }}>{num(r.marks)}</td>
-                  <td data-label="Position" style={{ textAlign: 'center' }}>
+                  <td style={{ fontWeight: 700 }}>{r.name}</td>
+                  {r.accessId && <td style={{ fontFamily: 'monospace' }}>{r.accessId}</td>}
+                  {hasUni && <td>{r.university}</td>}
+                  {hasCgpa && <td style={{ textAlign: 'center' }}>{cgpaText(r.cgpa)}</td>}
+                  <td style={{ textAlign: 'center', fontWeight: 700 }}>{num(r.marks)}</td>
+                  <td style={{ textAlign: 'center' }}>
                     <span className="er-pos">{num(r.position)}</span>
                     {r.position != null && found.total > 0 && <span className="er-of"> of {found.total}</span>}
                   </td>
@@ -132,7 +134,7 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
             </table>
           </div>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm er-back" onClick={() => { setFound(null); setCgpa(''); }}>
+        <button type="button" className="btn btn-secondary btn-sm er-back" onClick={() => { setFound(null); setName(''); setAccessId(''); }}>
           <ArrowLeft size={14} /> Check another result
         </button>
       </div>
@@ -147,22 +149,15 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
           <span>VIEW YOUR RESULT</span>
         </div>
         <div className="er-form-body">
-          <p className="er-muted">Enter your details exactly as you gave them for the exam. Only your own result is shown.</p>
+          <p className="er-muted">Enter your name and the Result ID sent to you by email. Only your own result is shown.</p>
           <div className="form-field">
             <label htmlFor="er-name">Full name *</label>
             <input id="er-name" className="form-input" value={name} maxLength={150} autoComplete="name" onChange={e => setName(e.target.value)} />
           </div>
           <div className="form-field">
-            <label htmlFor="er-uni">University *</label>
-            <select id="er-uni" className="form-select" value={university} onChange={e => setUniversity(e.target.value)}>
-              <option value="">Pick your university</option>
-              {info.universities.map(u => <option key={u} value={u}>{u}</option>)}
-            </select>
-          </div>
-          <div className="form-field">
-            <label htmlFor="er-cgpa">CGPA *</label>
-            <input id="er-cgpa" className="form-input" inputMode="decimal" placeholder="e.g. 3.45" value={cgpa} maxLength={5}
-              onChange={e => setCgpa(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <label htmlFor="er-id">Result ID *</label>
+            <input id="er-id" className="form-input" placeholder="e.g. ACN-K7M2QX" value={accessId} maxLength={24} autoCapitalize="characters"
+              autoComplete="off" spellCheck={false} style={{ fontFamily: 'monospace', textTransform: 'uppercase' }} onChange={e => setAccessId(e.target.value)} />
           </div>
           {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
           <button type="submit" className="btn btn-primary er-submit" disabled={busy}>
