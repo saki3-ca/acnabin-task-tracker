@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, KeyRound, Search } from 'lucide-react';
 import { BRAND } from '../../lib/constants';
 import { supabase } from '../../lib/supabase';
 import { ExamResultRow } from '../../services/examResultService';
@@ -66,13 +66,14 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
 
   const title = info.state === 'OPEN' || info.state === 'CLOSED' ? info.title : '';
 
-  // one centred card, the same on phones and computers (like the login page)
+  // the same card as the login page, on phones and computers
   const shell = (body: React.ReactNode) => (
-    <div className="auth-shell er-shell">
-      <div className="auth-card er-card">
-        <div className="er-top">
-          <img src="/acnabin-logo.png" alt={BRAND.name} className="er-logo" />
-          <h1 className="er-title">{title || 'Exam Result'}</h1>
+    <div className="auth-shell">
+      <div className="auth-card">
+        <div className="auth-card-header">
+          <div className="brand-logo-badge" style={{ width: 56, height: 56, fontSize: 20, margin: '0 auto 12px' }}>{BRAND.initials}</div>
+          <h2 className="auth-card-title">{BRAND.name}</h2>
+          <p className="auth-card-subtitle">{title || 'Exam Result'}</p>
         </div>
         {body}
       </div>
@@ -103,7 +104,7 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
           {hasCgpa && line('CGPA', cgpaText(r.cgpa))}
           {line('Marks', num(r.marks), true)}
         </div>
-        <button type="button" className="btn btn-secondary er-btn" onClick={() => { setFound(null); setAccessId(''); }}>
+        <button type="button" className="btn btn-secondary" onClick={() => { setFound(null); setAccessId(''); }}>
           <ArrowLeft size={15} /> Check another Result ID
         </button>
       </>
@@ -111,17 +112,22 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
   }
 
   return shell(
-    <form className="er-form" onSubmit={e => void check(e)}>
-      <p className="er-muted" style={{ textAlign: 'center' }}>Enter the Result ID from your email to see your result.</p>
-      <div className="form-field">
-        <label htmlFor="er-id">Result ID</label>
-        <input id="er-id" className="form-input er-id-input" placeholder="ACN-XXXXXX" value={accessId} maxLength={24} autoCapitalize="characters"
-          autoComplete="off" spellCheck={false} autoFocus onChange={e => setAccessId(e.target.value)} />
-      </div>
-      {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
-      <button type="submit" className="btn btn-primary er-btn" disabled={busy}>
-        <Search size={15} /> {busy ? 'Checking…' : 'View result'}
-      </button>
-    </form>
+    <>
+      {error && <div className="auth-alert-error">{error}</div>}
+      <form onSubmit={e => void check(e)} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="form-field">
+          <label htmlFor="er-id">Result ID (from your email)</label>
+          <div style={{ position: 'relative' }}>
+            <input id="er-id" className="form-input" placeholder="e.g. ACN-K7M2QX" value={accessId} maxLength={24}
+              autoCapitalize="characters" autoComplete="off" spellCheck={false} autoFocus
+              style={{ paddingLeft: '36px' }} onChange={e => setAccessId(e.target.value)} />
+            <KeyRound size={16} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--ink-soft)' }} />
+          </div>
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy} style={{ marginTop: '6px' }}>
+          <Search size={16} /> {busy ? 'Checking…' : 'View Result'}
+        </button>
+      </form>
+    </>
   );
 };

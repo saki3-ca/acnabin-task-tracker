@@ -1,14 +1,5 @@
 /* Exam Results: the public /result/CODE page (one centred card on every screen) and Admin Panel > Exam Results */
-.er-shell { min-height: 100vh; min-height: 100dvh; padding: 24px 16px; box-sizing: border-box; }
-.er-card { max-width: 440px; gap: 18px; padding: 32px 28px; box-sizing: border-box; }
-.er-top { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
-.er-logo { display: block; height: 52px; width: auto; max-width: 230px; object-fit: contain; margin-bottom: 10px; }
-.er-title { margin: 0; font-family: 'Playfair Display', serif; font-weight: 800; font-size: 24px; line-height: 1.25; color: var(--ui-masthead-title, var(--ui-text)); }
-.er-sub { margin: 0; font-size: 13px; color: var(--ui-text-soft); }
 .er-muted { margin: 0; font-size: 13px; color: var(--ui-text-soft); line-height: 1.5; }
-.er-form { display: flex; flex-direction: column; gap: 14px; margin: 0; }
-.er-id-input { height: 50px; font-size: 20px; text-align: center; letter-spacing: 2px; font-family: monospace; text-transform: uppercase; }
-.er-btn { width: 100%; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; }
 .er-badge { display: flex; flex-direction: column; align-items: center; padding: 18px 12px; border-radius: 12px;
   background: linear-gradient(135deg, #5c0f17, #9b1c2c); color: #fff; }
 .er-badge-label { font-size: 12px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.85; }
@@ -21,13 +12,6 @@
 .er-line > strong { font-weight: 500; color: var(--ui-text); text-align: right; overflow-wrap: anywhere; }
 .er-line > strong.er-strong { font-weight: 800; }
 .er-mono { font-family: monospace; letter-spacing: 1px; }
-
-@media (max-width: 480px) {
-  .er-shell { padding: 12px; align-items: flex-start; }
-  .er-card { padding: 24px 18px; margin-top: 4vh; }
-  .er-title { font-size: 21px; }
-  .er-logo { height: 44px; }
-}
 
 /* Admin */
 .er-admin { display: flex; flex-direction: column; gap: 16px; }
