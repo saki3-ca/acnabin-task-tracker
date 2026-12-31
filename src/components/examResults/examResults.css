@@ -1,31 +1,32 @@
-/* Exam Results: the public /result/CODE page and Admin Panel > Exam Results */
-.er-page { max-width: 860px; margin: 0 auto; padding: 28px 16px 60px; display: flex; flex-direction: column; gap: 16px; }
-.er-head { display: flex; align-items: center; gap: 12px; }
-.er-head > div { border-left: 1px solid var(--line); padding-left: 14px; }
-.er-head h1 { margin: 0; font-size: 22px; color: var(--ink); font-family: 'Playfair Display', serif; }
-.er-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-soft); }
-.er-logo { display: block; height: 48px; width: auto; max-width: 220px; object-fit: contain; }
-.er-form { max-width: 520px; width: 100%; align-self: center; }
-.er-form-body { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
-.er-muted { margin: 0; font-size: 12.5px; color: var(--ink-soft); }
-.er-submit { align-self: stretch; justify-content: center; display: inline-flex; align-items: center; gap: 6px; }
-.er-table td { font-size: 14px; }
-.er-pos { font-weight: 800; color: var(--maroon); font-size: 16px; }
-.er-of { font-size: 12px; color: var(--ink-soft); }
-.er-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+/* Exam Results: the public /result/CODE page (one centred card on every screen) and Admin Panel > Exam Results */
+.er-shell { min-height: 100vh; min-height: 100dvh; padding: 24px 16px; box-sizing: border-box; }
+.er-card { max-width: 440px; gap: 18px; padding: 32px 28px; box-sizing: border-box; }
+.er-top { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
+.er-logo { display: block; height: 52px; width: auto; max-width: 230px; object-fit: contain; margin-bottom: 10px; }
+.er-title { margin: 0; font-family: 'Playfair Display', serif; font-weight: 800; font-size: 24px; line-height: 1.25; color: var(--ui-masthead-title, var(--ui-text)); }
+.er-sub { margin: 0; font-size: 13px; color: var(--ui-text-soft); }
+.er-muted { margin: 0; font-size: 13px; color: var(--ui-text-soft); line-height: 1.5; }
+.er-form { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.er-id-input { height: 50px; font-size: 20px; text-align: center; letter-spacing: 2px; font-family: monospace; text-transform: uppercase; }
+.er-btn { width: 100%; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; }
+.er-badge { display: flex; flex-direction: column; align-items: center; padding: 18px 12px; border-radius: 12px;
+  background: linear-gradient(135deg, #5c0f17, #9b1c2c); color: #fff; }
+.er-badge-label { font-size: 12px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.85; }
+.er-badge-num { font-size: 52px; font-weight: 800; line-height: 1.05; }
+.er-badge-of { font-size: 13px; opacity: 0.85; }
+.er-lines { display: flex; flex-direction: column; border: 1px solid var(--ui-border, var(--line)); border-radius: 10px; overflow: hidden; }
+.er-line { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 12px 16px; font-size: 14.5px; border-bottom: 1px solid var(--ui-border, var(--line-soft)); }
+.er-line:last-child { border-bottom: 0; }
+.er-line > span { color: var(--ui-text-soft); font-weight: 600; white-space: nowrap; }
+.er-line > strong { font-weight: 500; color: var(--ui-text); text-align: right; overflow-wrap: anywhere; }
+.er-line > strong.er-strong { font-weight: 800; }
+.er-mono { font-family: monospace; letter-spacing: 1px; }
 
-/* phones: the one-row result as a card */
-.er-card { display: none; margin: 0; }
-.er-card > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
-.er-card > div:last-child { border-bottom: 0; }
-.er-card dt { font-weight: 700; color: var(--ink-soft); }
-.er-card dd { margin: 0; text-align: right; color: var(--ink); }
-@media (max-width: 640px) {
-  .er-page { padding: 16px 12px 40px; }
-  .er-head h1 { font-size: 19px; }
-  .er-logo { height: 36px; max-width: 150px; }
-  .er-table-wrap { display: none; }
-  .er-card { display: block; }
+@media (max-width: 480px) {
+  .er-shell { padding: 12px; align-items: flex-start; }
+  .er-card { padding: 24px 18px; margin-top: 4vh; }
+  .er-title { font-size: 21px; }
+  .er-logo { height: 44px; }
 }
 
 /* Admin */

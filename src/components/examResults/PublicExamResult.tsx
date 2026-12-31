@@ -64,100 +64,64 @@ export const PublicExamResult: React.FC<{ code: string }> = ({ code }) => {
     }
   };
 
-  const title = info.state === 'OPEN' || info.state === 'CLOSED' ? info.title : 'Exam Result';
+  const title = info.state === 'OPEN' || info.state === 'CLOSED' ? info.title : '';
 
-  const head = (
-    <div className="er-head">
-      <img src="/acnabin-logo.png" alt={BRAND.name} className="er-logo" />
-      <div>
-        <h1>{title || 'Exam Result'}</h1>
-        <p>Recruitment exam result</p>
+  // one centred card, the same on phones and computers (like the login page)
+  const shell = (body: React.ReactNode) => (
+    <div className="auth-shell er-shell">
+      <div className="auth-card er-card">
+        <div className="er-top">
+          <img src="/acnabin-logo.png" alt={BRAND.name} className="er-logo" />
+          <h1 className="er-title">{title || 'Exam Result'}</h1>
+        </div>
+        {body}
       </div>
     </div>
   );
 
-  if (info.state === 'LOADING') {
-    return <div className="er-page">{head}<div className="loading-indicator">Opening…</div></div>;
-  }
-  if (info.state !== 'OPEN') {
-    return <div className="er-page">{head}<div className="auth-alert-error">{STATE_TEXT[info.state]}</div></div>;
-  }
+  if (info.state === 'LOADING') return shell(<div className="er-muted" style={{ textAlign: 'center' }}>Opening…</div>);
+  if (info.state !== 'OPEN') return shell(<div className="auth-alert-error">{STATE_TEXT[info.state]}</div>);
 
   if (found) {
     const r = found.result;
     const hasUni = !!r.university;
     const hasCgpa = r.cgpa !== null && r.cgpa !== undefined && r.cgpa !== '';
-    return (
-      <div className="er-page">
-        {head}
-        <div className="table-card">
-          <div className="banner-strip banner-maroon" style={{ justifyContent: 'center', padding: '0 16px' }}>
-            <span>YOUR RESULT</span>
-          </div>
-          {/* phones: one card */}
-          <dl className="er-card">
-            <div><dt>Name</dt><dd style={{ fontWeight: 700 }}>{r.name}</dd></div>
-            {r.accessId && <div><dt>Result ID</dt><dd>{r.accessId}</dd></div>}
-            {hasUni && <div><dt>University</dt><dd>{r.university}</dd></div>}
-            {hasCgpa && <div><dt>CGPA</dt><dd>{cgpaText(r.cgpa)}</dd></div>}
-            <div><dt>Marks</dt><dd style={{ fontWeight: 700 }}>{num(r.marks)}</dd></div>
-            <div><dt>Position</dt><dd><span className="er-pos">{num(r.position)}</span>{r.position != null && found.total > 0 && <span className="er-of"> of {found.total}</span>}</dd></div>
-          </dl>
-          <div className="table-responsive er-table-wrap">
-            <table className="data-table maroon-table er-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: 'left' }}>Name</th>
-                  {r.accessId && <th style={{ textAlign: 'left' }}>Result ID</th>}
-                  {hasUni && <th style={{ textAlign: 'left' }}>University</th>}
-                  {hasCgpa && <th style={{ textAlign: 'center' }}>CGPA</th>}
-                  <th style={{ textAlign: 'center' }}>Marks</th>
-                  <th style={{ textAlign: 'center' }}>Position</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style={{ fontWeight: 700 }}>{r.name}</td>
-                  {r.accessId && <td style={{ fontFamily: 'monospace' }}>{r.accessId}</td>}
-                  {hasUni && <td>{r.university}</td>}
-                  {hasCgpa && <td style={{ textAlign: 'center' }}>{cgpaText(r.cgpa)}</td>}
-                  <td style={{ textAlign: 'center', fontWeight: 700 }}>{num(r.marks)}</td>
-                  <td style={{ textAlign: 'center' }}>
-                    <span className="er-pos">{num(r.position)}</span>
-                    {r.position != null && found.total > 0 && <span className="er-of"> of {found.total}</span>}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+    const line = (label: string, value: React.ReactNode, strong = false) => (
+      <div className="er-line"><span>{label}</span><strong className={strong ? 'er-strong' : ''}>{value}</strong></div>
+    );
+    return shell(
+      <>
+        <div className="er-badge">
+          <span className="er-badge-label">Position</span>
+          <span className="er-badge-num">{num(r.position)}</span>
+          {r.position != null && found.total > 0 && <span className="er-badge-of">out of {found.total}</span>}
         </div>
-        <button type="button" className="btn btn-secondary btn-sm er-back" onClick={() => { setFound(null); setAccessId(''); }}>
-          <ArrowLeft size={14} /> Check another result
+        <div className="er-lines">
+          {line('Name', r.name, true)}
+          {r.accessId && line('Result ID', <span className="er-mono">{r.accessId}</span>)}
+          {hasUni && line('University', r.university)}
+          {hasCgpa && line('CGPA', cgpaText(r.cgpa))}
+          {line('Marks', num(r.marks), true)}
+        </div>
+        <button type="button" className="btn btn-secondary er-btn" onClick={() => { setFound(null); setAccessId(''); }}>
+          <ArrowLeft size={15} /> Check another Result ID
         </button>
-      </div>
+      </>
     );
   }
 
-  return (
-    <div className="er-page">
-      {head}
-      <form className="table-card er-form" onSubmit={e => void check(e)}>
-        <div className="banner-strip banner-maroon" style={{ justifyContent: 'center', padding: '0 16px' }}>
-          <span>VIEW YOUR RESULT</span>
-        </div>
-        <div className="er-form-body">
-          <p className="er-muted">Enter the Result ID sent to you by email. Only your own result is shown.</p>
-          <div className="form-field">
-            <label htmlFor="er-id">Result ID *</label>
-            <input id="er-id" className="form-input" placeholder="e.g. ACN-K7M2QX" value={accessId} maxLength={24} autoCapitalize="characters"
-              autoComplete="off" spellCheck={false} style={{ fontFamily: 'monospace', textTransform: 'uppercase' }} onChange={e => setAccessId(e.target.value)} />
-          </div>
-          {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
-          <button type="submit" className="btn btn-primary er-submit" disabled={busy}>
-            <Search size={15} /> {busy ? 'Checking…' : 'View result'}
-          </button>
-        </div>
-      </form>
-    </div>
+  return shell(
+    <form className="er-form" onSubmit={e => void check(e)}>
+      <p className="er-muted" style={{ textAlign: 'center' }}>Enter the Result ID from your email to see your result.</p>
+      <div className="form-field">
+        <label htmlFor="er-id">Result ID</label>
+        <input id="er-id" className="form-input er-id-input" placeholder="ACN-XXXXXX" value={accessId} maxLength={24} autoCapitalize="characters"
+          autoComplete="off" spellCheck={false} autoFocus onChange={e => setAccessId(e.target.value)} />
+      </div>
+      {error && <div className="auth-alert-error" style={{ margin: 0 }}>{error}</div>}
+      <button type="submit" className="btn btn-primary er-btn" disabled={busy}>
+        <Search size={15} /> {busy ? 'Checking…' : 'View result'}
+      </button>
+    </form>
   );
 };
